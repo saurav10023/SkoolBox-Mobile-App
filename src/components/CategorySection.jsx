@@ -1,7 +1,7 @@
 // src/components/CategorySection.jsx
 // Shared layout for the Bag / Socks / Uniform home sections.
-import React from 'react';
-import { Pressable, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import React, { useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { AlertCircle, ChevronRight, ShoppingBag } from 'lucide-react-native';
 import Reveal from '@/components/Reveal';
@@ -9,6 +9,38 @@ import ProductCard, { SkeletonCard } from '@/components/ProductCard';
 
 const H_PADDING = 16;
 const GAP = 12;
+
+// Swipeable pages, each a grid of two rows (2 x 2 on a phone).
+function GridPager({ items, pageSize, pageWidth, renderItem }) {
+  const [page, setPage] = useState(0);
+  const pages = [];
+  for (let i = 0; i < items.length; i += pageSize) pages.push(items.slice(i, i + pageSize));
+
+  return (
+    <View style={styles.pager}>
+      <ScrollView
+        horizontal
+        pagingEnabled
+        showsHorizontalScrollIndicator={false}
+        onMomentumScrollEnd={e => setPage(Math.round(e.nativeEvent.contentOffset.x / pageWidth))}
+      >
+        {pages.map((group, n) => (
+          <View key={n} style={[styles.grid, styles.page, { width: pageWidth }]}>
+            {group.map(renderItem)}
+          </View>
+        ))}
+      </ScrollView>
+
+      {pages.length > 1 && (
+        <View style={styles.dots}>
+          {pages.map((_, n) => (
+            <View key={n} style={[styles.dot, n === page && styles.dotActive]} />
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
 
 export default function CategorySection({
   title,
@@ -24,24 +56,52 @@ export default function CategorySection({
   onRetry,
   showSetBadge,
   tabs,
+  paged = false,
+  pagerKey,
 }) {
   const navigation = useNavigation();
   const { width: screenW } = useWindowDimensions();
 
   const cols = screenW >= 1024 ? 4 : screenW >= 700 ? 3 : 2;
-  const cardW = (screenW - H_PADDING * 2 - GAP * (cols - 1)) / cols;
+  const cardW = Math.floor((screenW - H_PADDING * 2 - GAP * (cols - 1)) / cols);
+  const limit = cols === 3 ? 6 : 4; // home shows a preview; the rest is in Catalog
 
   const viewAll = () => navigation.navigate('Catalog', { category });
+
+  const renderCard = (p, i) => (
+    <ProductCard
+      key={p._id}
+      product={p}
+      index={i}
+      width={cardW}
+      showSetBadge={showSetBadge}
+      FallbackIcon={EmptyIcon}
+    />
+  );
 
   return (
     <View style={styles.root}>
       <Reveal>
-        <View style={styles.pill}>
-          <View style={styles.dot} />
-          <Text style={styles.pillText}>Collection</Text>
+        <View style={styles.header}>
+          <View style={styles.heading}>
+            <Text style={styles.title}>{title}</Text>
+            <Text style={styles.subtitle} numberOfLines={1}>
+              {subtitle}
+            </Text>
+          </View>
+          {!loading && hasAny && (
+            <Pressable
+              onPress={viewAll}
+              hitSlop={12}
+              accessibilityRole="button"
+              accessibilityLabel={viewAllLabel}
+              style={styles.seeAll}
+            >
+              <Text style={styles.seeAllText}>See all</Text>
+              <ChevronRight size={16} color="#2563EB" />
+            </Pressable>
+          )}
         </View>
-        <Text style={styles.title}>{title}</Text>
-        <Text style={styles.subtitle}>{subtitle}</Text>
       </Reveal>
 
       {tabs}
@@ -51,109 +111,64 @@ export default function CategorySection({
           <AlertCircle size={16} color="#DC2626" />
           <Text style={styles.errorText}>{error}</Text>
           {onRetry && !loading && (
-            <Pressable onPress={onRetry} style={styles.retryBtn}>
+            <Pressable onPress={onRetry} hitSlop={10}>
               <Text style={styles.retryText}>Retry</Text>
             </Pressable>
           )}
         </View>
       )}
 
-      <View style={styles.grid}>
-        {loading ? (
-          Array.from({ length: 8 }).map((_, i) => <SkeletonCard key={i} width={cardW} />)
-        ) : products.length === 0 ? (
-          <View style={styles.empty}>
-            <View style={styles.emptyChip}>
-              <EmptyIcon size={28} color="#60A5FA" />
+      {paged && !loading && products.length > 0 ? (
+        <GridPager
+          key={`${pagerKey}-${screenW}`}
+          items={products}
+          pageSize={cols * 2}
+          pageWidth={screenW}
+          renderItem={renderCard}
+        />
+      ) : (
+        <View style={styles.grid}>
+          {loading ? (
+            Array.from({ length: limit }).map((_, i) => <SkeletonCard key={i} width={cardW} />)
+          ) : products.length === 0 ? (
+            <View style={styles.empty}>
+              <EmptyIcon size={28} color="#9CA3AF" />
+              <Text style={styles.emptyText}>{emptyText}</Text>
             </View>
-            <Text style={styles.emptyText}>{emptyText}</Text>
-          </View>
-        ) : (
-          products.map((p, i) => (
-            <ProductCard
-              key={p._id}
-              product={p}
-              index={i}
-              width={cardW}
-              showSetBadge={showSetBadge}
-              FallbackIcon={EmptyIcon}
-            />
-          ))
-        )}
-      </View>
-
-      {!loading && hasAny && (
-        <Pressable onPress={viewAll} style={styles.viewAll}>
-          <Text style={styles.viewAllText}>{viewAllLabel}</Text>
-          <ChevronRight size={16} color="#2563EB" />
-        </Pressable>
+          ) : (
+            products.slice(0, limit).map(renderCard)
+          )}
+        </View>
       )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { paddingHorizontal: H_PADDING, paddingVertical: 32 },
-  pill: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.7)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.9)',
-  },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#2563EB' },
-  pillText: { color: '#1D4ED8', fontSize: 12, fontWeight: '600' },
-  title: { marginTop: 8, fontSize: 30, fontWeight: '900', color: '#111827', letterSpacing: -0.5 },
-  subtitle: { marginTop: 4, marginBottom: 20, fontSize: 14, color: '#6B7280' },
+  root: { paddingHorizontal: H_PADDING, paddingVertical: 16 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12 },
+  heading: { flex: 1 },
+  title: { fontSize: 20, fontWeight: '800', color: '#111827', letterSpacing: -0.3 },
+  subtitle: { marginTop: 2, fontSize: 12, color: '#6B7280' },
+  seeAll: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  seeAllText: { color: '#2563EB', fontSize: 13, fontWeight: '700' },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     padding: 12,
-    marginBottom: 16,
-    borderRadius: 16,
-    backgroundColor: 'rgba(254,242,242,0.9)',
-    borderWidth: 1,
-    borderColor: 'rgba(254,202,202,0.8)',
+    marginBottom: 12,
+    borderRadius: 12,
+    backgroundColor: '#FEF2F2',
   },
-  errorText: { color: '#DC2626', fontSize: 14, flex: 1 },
-  retryBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#FECACA',
-  },
-  retryText: { color: '#DC2626', fontSize: 12, fontWeight: '700' },
+  errorText: { color: '#DC2626', fontSize: 13, flex: 1 },
+  retryText: { color: '#DC2626', fontSize: 13, fontWeight: '700' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
-  empty: { width: '100%', alignItems: 'center', paddingVertical: 56, gap: 12 },
-  emptyChip: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(37,99,235,0.1)',
-  },
-  emptyText: { color: '#6B7280', fontSize: 14, fontWeight: '500', textAlign: 'center' },
-  viewAll: {
-    alignSelf: 'center',
-    marginTop: 28,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.75)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.9)',
-  },
-  viewAllText: { color: '#2563EB', fontSize: 14, fontWeight: '600' },
+  pager: { marginHorizontal: -H_PADDING },
+  page: { paddingHorizontal: H_PADDING, alignContent: 'flex-start' },
+  dots: { flexDirection: 'row', justifyContent: 'center', gap: 6, marginTop: 14 },
+  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#D1D5DB' },
+  dotActive: { width: 18, backgroundColor: '#2563EB' },
+  empty: { width: '100%', alignItems: 'center', paddingVertical: 32, gap: 8 },
+  emptyText: { color: '#6B7280', fontSize: 13, textAlign: 'center' },
 });

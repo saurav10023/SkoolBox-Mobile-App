@@ -1,12 +1,12 @@
 // src/components/UniformSection.jsx  (port of Uniform.jsx)
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Layers, Shirt, ShoppingBag } from 'lucide-react-native';
+import { ShoppingBag } from 'lucide-react-native';
 import CategorySection from '@/components/CategorySection';
 import useCategoryProducts from '@/hooks/UseCategoryProducts';
 import { isSetProduct } from '@/utils/product';
 
-const PAD = 6; // inner padding of the track
+const PAD = 4; // inner padding of the track
 
 export default function UniformSection() {
   const { products, loading, error, refetch } = useCategoryProducts('uniform', 'Failed to load uniforms');
@@ -21,9 +21,9 @@ export default function UniformSection() {
   }, [products, activeTab]);
 
   const tabs = [
-    { key: 'all', label: 'All', Icon: ShoppingBag, count: products.length },
-    { key: 'sets', label: 'Sets', Icon: Layers, count: sets.length },
-    { key: 'individual', label: 'Individual', Icon: Shirt, count: individual.length },
+    { key: 'all', label: 'All', count: products.length },
+    { key: 'sets', label: 'Sets', count: sets.length },
+    { key: 'individual', label: 'Individual', count: individual.length },
   ];
   const activeIndex = Math.max(0, tabs.findIndex(t => t.key === activeTab));
 
@@ -55,7 +55,7 @@ export default function UniformSection() {
             style={[styles.indicator, { width: tabW, transform: [{ translateX: slide }] }]}
           />
         )}
-        {tabs.map(({ key, label, Icon, count }) => {
+        {tabs.map(({ key, label, count }) => {
           const active = key === activeTab;
           return (
             <Pressable
@@ -65,11 +65,9 @@ export default function UniformSection() {
               onPress={() => setActiveTab(key)}
               style={styles.tab}
             >
-              <Icon size={14} color={active ? '#fff' : '#4B5563'} />
-              <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>{label}</Text>
-              <View style={[styles.count, active && styles.countActive]}>
-                <Text style={[styles.countText, active && styles.countTextActive]}>{count}</Text>
-              </View>
+              <Text style={[styles.tabLabel, active && styles.tabLabelActive]}>
+                {label} ({count})
+              </Text>
             </Pressable>
           );
         })}
@@ -91,6 +89,8 @@ export default function UniformSection() {
       onRetry={refetch}
       showSetBadge
       tabs={tabBar}
+      paged
+      pagerKey={activeTab}
     />
   );
 }
@@ -99,32 +99,20 @@ const styles = StyleSheet.create({
   track: {
     flexDirection: 'row',
     padding: PAD,
-    marginBottom: 24,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.55)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.85)',
+    marginBottom: 12,
+    borderRadius: 999,
+    backgroundColor: '#EEF2F7',
   },
   indicator: {
     position: 'absolute',
     top: PAD,
     bottom: PAD,
     left: PAD,
-    borderRadius: 12,
-    backgroundColor: '#2563EB',
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    elevation: 1,
   },
-  tab: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingVertical: 10,
-  },
-  tabLabel: { fontSize: 13, fontWeight: '600', color: '#4B5563' },
-  tabLabelActive: { color: '#fff' },
-  count: { paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.7)' },
-  countActive: { backgroundColor: 'rgba(255,255,255,0.25)' },
-  countText: { fontSize: 11, color: '#6B7280' },
-  countTextActive: { color: '#fff' },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 36, elevation: 2 },
+  tabLabel: { fontSize: 12, fontWeight: '600', color: '#6B7280' },
+  tabLabelActive: { color: '#2563EB', fontWeight: '700' },
 });
