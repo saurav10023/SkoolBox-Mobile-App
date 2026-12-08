@@ -533,12 +533,18 @@ function AdminDashboard({ user }) {
                   )}
                 </>
               )}
-              {activeTab === 'orders' && <Orders showToast={showToast} />}
-              {activeTab === 'create-order' && (
-                <CreateOrder showToast={showToast} />
+              {activeTab === 'orders' && (
+                <Orders showToast={showToast} onStatsChange={fetchStats} />
               )}
-              {activeTab === 'products' && <Products showToast={showToast} />}
-              {activeTab === 'users' && <UsersTab showToast={showToast} />}
+              {activeTab === 'create-order' && (
+                <CreateOrder showToast={showToast} onOrderCreated={fetchStats} />
+              )}
+              {activeTab === 'products' && (
+                <Products showToast={showToast} onStatsChange={fetchStats} />
+              )}
+              {activeTab === 'users' && (
+                <UsersTab showToast={showToast} onStatsChange={fetchStats} />
+              )}
             </TabErrorBoundary>
           </Animated.View>
         </ScrollView>

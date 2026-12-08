@@ -1,11 +1,13 @@
 // src/components/SocksSection.jsx  (port of Socks.jsx)
-import React from 'react';
+import React, { forwardRef, useImperativeHandle } from 'react';
 import { Footprints } from 'lucide-react-native';
 import CategorySection from '@/components/CategorySection';
 import useCategoryProducts from '@/hooks/UseCategoryProducts';
 
-export default function SocksSection() {
+const SocksSection = forwardRef(function SocksSection(_, ref) {
   const { products, loading, error, refetch } = useCategoryProducts('socks', 'Failed to load socks');
+
+  useImperativeHandle(ref, () => ({ refetch }), [refetch]);
 
   return (
     <CategorySection
@@ -22,4 +24,6 @@ export default function SocksSection() {
       onRetry={refetch}
     />
   );
-}
+});
+
+export default SocksSection;

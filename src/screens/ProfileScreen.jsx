@@ -1,6 +1,6 @@
 // src/screens/ProfileScreen.jsx
 // Port of web Profile.jsx to React Native
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -13,7 +13,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import {
   AlertCircle,
   Camera,
@@ -61,6 +61,7 @@ const PAYMENT_STATUS = {
   paid: { bg: '#DCFCE7', text: '#16A34A', label: 'Paid' },
   failed: { bg: '#FEE2E2', text: '#DC2626', label: 'Payment Failed' },
   refund_initiated: { bg: '#FFEDD5', text: '#EA580C', label: 'Refund Initiated' },
+  refund_completed: { bg: '#CCFBF1', text: '#0F766E', label: 'Refund Completed' },
 };
 
 const EMPTY_ADDRESS = { name: '', phone: '', fullAddress: '', isDefault: false };
@@ -110,45 +111,51 @@ export default function ProfileScreen() {
   const [addingAddress, setAddingAddress] = useState(false);
   const [addressError, setAddressError] = useState('');
   const [deletingId, setDeletingId] = useState(null);
+  const ordersLoadedRef = useRef(false);
+  const addressesLoadedRef = useRef(false);
+  const userId = user?._id;
 
-  useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
-    setLoadingOrders(true);
-    setOrdersError('');
-    (async () => {
-      try {
-        const res = await API.get('/api/v1/orders/my-orders');
-        if (!cancelled) setOrders(res.data.data || []);
-      } catch (err) {
-        if (!cancelled) setOrdersError(getErrorMessage(err, 'Failed to fetch orders'));
-      } finally {
-        if (!cancelled) setLoadingOrders(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [user]);
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId) return undefined;
+      let cancelled = false;
 
-  useEffect(() => {
-    if (!user) return;
-    let cancelled = false;
-    setAddressLoading(true);
-    (async () => {
-      try {
-        const res = await API.get('/api/v1/users/addresses');
-        if (!cancelled) setAddresses(res.data.data || []);
-      } catch (err) {
-        console.warn('Failed to fetch addresses', err);
-      } finally {
-        if (!cancelled) setAddressLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [user]);
+      if (!ordersLoadedRef.current) setLoadingOrders(true);
+      setOrdersError('');
+      API.get('/api/v1/orders/my-orders')
+        .then(res => {
+          if (!cancelled) {
+            setOrders(res.data.data || []);
+            ordersLoadedRef.current = true;
+          }
+        })
+        .catch(err => {
+          if (!cancelled) setOrdersError(getErrorMessage(err, 'Failed to fetch orders'));
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingOrders(false);
+        });
+
+      if (!addressesLoadedRef.current) setAddressLoading(true);
+      API.get('/api/v1/users/addresses')
+        .then(res => {
+          if (!cancelled) {
+            setAddresses(res.data.data || []);
+            addressesLoadedRef.current = true;
+          }
+        })
+        .catch(err => {
+          console.warn('Failed to fetch addresses', err);
+        })
+        .finally(() => {
+          if (!cancelled) setAddressLoading(false);
+        });
+
+      return () => {
+        cancelled = true;
+      };
+    }, [userId]),
+  );
 
   const handleEditStart = () => {
     setEditData({

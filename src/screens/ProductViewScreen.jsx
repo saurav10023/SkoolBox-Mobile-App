@@ -41,7 +41,7 @@ const WHATSAPP_NUMBER = '917004335880';
 const BLUE = '#2563EB';
 
 export default function ProductViewScreen() {
-  const { id } = useRoute().params;
+  const id = useRoute().params?.id;
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { width: screenW } = useWindowDimensions();
@@ -68,6 +68,11 @@ export default function ProductViewScreen() {
   }, []);
 
   useEffect(() => {
+    if (!id) {
+      setError('Product not found');
+      setLoading(false);
+      return undefined;
+    }
     let cancelled = false;
     setLoading(true);
     (async () => {
@@ -300,6 +305,7 @@ export default function ProductViewScreen() {
                             setSelectedSize(s.size);
                             setQuantity(1);
                             setCartError('');
+                            setCartSuccess('');
                           }}
                           style={[
                             styles.sizeChip,

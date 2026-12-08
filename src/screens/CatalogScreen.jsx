@@ -44,15 +44,16 @@ export default function CatalogScreen() {
     setError('');
     try {
       if (searchTerm) {
-        const params = { name: searchTerm, limit: 100 };
+        const params = { name: searchTerm, isAvailable: 'true', limit: 100 };
         if (activeCategory !== 'all') params.category = activeCategory;
         const res = await API.get('/api/v1/products/filter', { params });
         if (mountedRef.current && requestId === requestIdRef.current) {
           setProducts(res.data?.data?.products || []);
         }
       } else {
-        const config = activeCategory === 'all' ? undefined : { params: { category: activeCategory } };
-        const res = await API.get('/api/v1/products', config);
+        const params = { available: 'true' };
+        if (activeCategory !== 'all') params.category = activeCategory;
+        const res = await API.get('/api/v1/products', { params });
         if (mountedRef.current && requestId === requestIdRef.current) {
           setProducts(res.data?.data || []);
         }

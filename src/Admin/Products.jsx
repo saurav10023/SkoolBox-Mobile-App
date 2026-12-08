@@ -217,7 +217,7 @@ const ProductRowCard = ({
   );
 };
 
-export default function Products({ showToast }) {
+export default function Products({ showToast, onStatsChange }) {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editProduct, setEditProduct] = useState(null);
@@ -231,7 +231,7 @@ export default function Products({ showToast }) {
 
   const fetchProducts = useCallback(async () => {
     try {
-      const res = await API.get('/api/v1/products');
+      const res = await API.get('/api/v1/products', { params: { limit: 500 } });
       setProducts(res.data.data || []);
       setLoadError(false);
     } catch {
@@ -250,6 +250,7 @@ export default function Products({ showToast }) {
     try {
       await API.delete(`/api/v1/products/${id}`);
       setProducts(prev => prev.filter(p => p._id !== id));
+      onStatsChange?.();
       showToast('Product deleted', 'success');
     } catch {
       showToast('Failed to delete product', 'error');
@@ -266,6 +267,7 @@ export default function Products({ showToast }) {
           p._id === product._id ? { ...p, isAvailable: res.data.data.isAvailable } : p,
         ),
       );
+      onStatsChange?.();
       showToast(`Product ${res.data.data.isAvailable ? 'enabled' : 'disabled'}`, 'success');
     } catch {
       showToast('Failed to toggle availability', 'error');
@@ -476,7 +478,10 @@ export default function Products({ showToast }) {
       {showAddModal && (
         <ProductModal
           onClose={() => setShowAddModal(false)}
-          onSave={fetchProducts}
+          onSave={() => {
+            fetchProducts();
+            onStatsChange?.();
+          }}
           showToast={showToast}
         />
       )}
@@ -484,7 +489,10 @@ export default function Products({ showToast }) {
         <ProductModal
           product={editProduct}
           onClose={() => setEditProduct(null)}
-          onSave={fetchProducts}
+          onSave={() => {
+            fetchProducts();
+            onStatsChange?.();
+          }}
           showToast={showToast}
         />
       )}
@@ -492,7 +500,10 @@ export default function Products({ showToast }) {
         <StockModal
           product={stockProduct}
           onClose={() => setStockProduct(null)}
-          onSave={fetchProducts}
+          onSave={() => {
+            fetchProducts();
+            onStatsChange?.();
+          }}
           showToast={showToast}
         />
       )}

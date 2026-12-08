@@ -42,10 +42,10 @@ const label = str => str.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase(
 
 const isOrderSettled = order => {
   if (order.orderStatus === 'delivered') {
-    return ['paid', 'refund_completed'].includes(order.paymentStatus);
+    return order.paymentStatus === 'paid';
   }
   if (order.orderStatus === 'cancelled') {
-    return order.paymentStatus !== 'refund_initiated';
+    return !['paid', 'refund_initiated'].includes(order.paymentStatus);
   }
   return false;
 };
@@ -53,7 +53,7 @@ const isOrderSettled = order => {
 const firstOrderImage = order =>
   order.orderItems?.find(it => it.product?.images?.[0])?.product?.images?.[0] || null;
 
-export default function Orders({ showToast }) {
+export default function Orders({ showToast, onStatsChange }) {
   const insets = useSafeAreaInsets();
   const [activeOrders, setActiveOrders] = useState([]);
   const [completedOrders, setCompletedOrders] = useState([]);
@@ -88,7 +88,9 @@ export default function Orders({ showToast }) {
 
   const fetchOrders = useCallback(async () => {
     try {
-      const res = await API.get('/api/v1/orders/admin/grouped');
+      const res = await API.get('/api/v1/orders/admin/grouped', {
+        params: { limit: 1000 },
+      });
       setActiveOrders(res.data.data.active || []);
       setCompletedOrders(res.data.data.completed || []);
       setLoadError(false);
@@ -212,6 +214,7 @@ export default function Orders({ showToast }) {
     try {
       await API.patch(`/api/v1/orders/admin/${orderId}/status`, { status });
       applyOrderUpdate(orderId, { orderStatus: status });
+      onStatsChange?.();
       showToast('Order status updated', 'success');
     } catch (err) {
       showToast(getErrorMessage(err, 'Failed to update status'), 'error');
@@ -229,6 +232,7 @@ export default function Orders({ showToast }) {
         paymentStatus,
         ...(paymentStatus === 'failed' ? { orderStatus: 'cancelled' } : {}),
       });
+      onStatsChange?.();
       showToast('Payment status updated', 'success');
     } catch (err) {
       showToast(getErrorMessage(err, 'Failed to update payment status'), 'error');
@@ -251,6 +255,7 @@ export default function Orders({ showToast }) {
         orderStatus: 'cancelled',
         paymentStatus: nextPaymentStatus,
       });
+      onStatsChange?.();
       showToast('Order cancelled successfully', 'success');
     } catch (err) {
       showToast(getErrorMessage(err, 'Failed to cancel order'), 'error');
@@ -264,8 +269,10 @@ export default function Orders({ showToast }) {
     setDeletingId(orderId);
     try {
       await API.delete(`/api/v1/orders/admin/${orderId}`);
+      setActiveOrders(prev => prev.filter(o => o._id !== orderId));
       setCompletedOrders(prev => prev.filter(o => o._id !== orderId));
       setSearchResults(prev => prev.filter(o => o._id !== orderId));
+      onStatsChange?.();
       showToast('Order permanently deleted', 'success');
     } catch (err) {
       showToast(getErrorMessage(err, 'Failed to delete order'), 'error');
@@ -441,7 +448,7 @@ export default function Orders({ showToast }) {
               </View>
             )}
 
-            {showControls && (
+            {showControls && order.orderStatus !== 'cancelled' && (
               <View style={styles.controlSection}>
                 <View style={styles.payControlHeader}>
                   <Text style={styles.controlLabel}>Move order to</Text>

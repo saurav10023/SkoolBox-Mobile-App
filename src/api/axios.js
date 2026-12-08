@@ -69,9 +69,37 @@ const isAuthFailure = err => {
   if (err instanceof NoRefreshTokenError) return true;
   if (isAxiosError(err)) {
     const status = err.response?.status;
-    return status === 400 || status === 401 || status === 403;
+    if (status === 400 || status === 401 || status === 403) return true;
+    // Backend refreshAccessToken does not wrap jwt.verify in try/catch, so expired/invalid
+    // refresh tokens currently come back as 500 with a JWT error message.
+    const msg = String(err.response?.data?.message || '').toLowerCase();
+    if (status === 500 && (msg.includes('jwt') || msg.includes('token'))) {
+      return true;
+    }
   }
   return false;
+};
+
+// Upgrade Cloudinary http:// URLs to https:// so iOS ATS and Android release builds load images.
+const CLOUDINARY_HTTP = 'http://res.cloudinary.com/';
+const upgradeCloudinaryUrls = (value, seen = new WeakSet()) => {
+  if (typeof value === 'string') {
+    return value.startsWith(CLOUDINARY_HTTP)
+      ? `https://${value.slice('http://'.length)}`
+      : value;
+  }
+  if (!value || typeof value !== 'object' || seen.has(value)) return value;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i += 1) {
+      value[i] = upgradeCloudinaryUrls(value[i], seen);
+    }
+    return value;
+  }
+  for (const key of Object.keys(value)) {
+    value[key] = upgradeCloudinaryUrls(value[key], seen);
+  }
+  return value;
 };
 
 const shouldSkipRefresh = url =>
@@ -117,7 +145,10 @@ const refreshAccessToken = () => {
 
 // ---- Response interceptor: on 401 refresh once and retry ----
 API.interceptors.response.use(
-  response => response,
+  response => {
+    if (response?.data) upgradeCloudinaryUrls(response.data);
+    return response;
+  },
   async error => {
     const originalRequest = error.config;
 

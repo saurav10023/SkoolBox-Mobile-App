@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react-native';
 import API, { getErrorMessage } from '@/api/axios';
+import { useAuth } from '@/context/AuthContext';
 import Pulse from '@/components/Pulse';
 import ConfirmModal from './ConfirmModal';
 import UserOrdersModal from './UserOrdersModal';
@@ -51,8 +52,9 @@ const ActionBtn = ({ icon, label, danger, onClick, disabled }) => (
   </Pressable>
 );
 
-export default function UsersTab({ showToast }) {
+export default function UsersTab({ showToast, onStatsChange }) {
   const insets = useSafeAreaInsets();
+  const { user: currentUser } = useAuth();
   const [regularUsers, setRegularUsers] = useState([]);
   const [admins, setAdmins] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -93,8 +95,8 @@ export default function UsersTab({ showToast }) {
   const fetchAll = useCallback(async () => {
     try {
       const [usersRes, adminsRes] = await Promise.all([
-        API.get('/api/v1/users/admin/users'),
-        API.get('/api/v1/users/admin/admins'),
+        API.get('/api/v1/users/admin/users', { params: { limit: 500 } }),
+        API.get('/api/v1/users/admin/admins', { params: { limit: 500 } }),
       ]);
       setRegularUsers(usersRes.data.data || []);
       setAdmins(adminsRes.data.data || []);
@@ -159,6 +161,7 @@ export default function UsersTab({ showToast }) {
     try {
       const res = await API.patch(`/api/v1/users/admin/users/${userId}/block`);
       updateBoth(userId, { isBlocked: res.data.data.isBlocked });
+      onStatsChange?.();
       showToast(`User ${res.data.data.isBlocked ? 'blocked' : 'unblocked'}`, 'success');
     } catch {
       showToast('Failed to update user', 'error');
@@ -208,6 +211,7 @@ export default function UsersTab({ showToast }) {
       setRegularUsers(prev => prev.filter(u => u._id !== userId));
       setAdmins(prev => prev.filter(u => u._id !== userId));
       setSearchResults(prev => (prev ? prev.filter(u => u._id !== userId) : prev));
+      onStatsChange?.();
       showToast('User deleted', 'success');
     } catch {
       showToast('Failed to delete user', 'error');
@@ -255,6 +259,7 @@ export default function UsersTab({ showToast }) {
       const newUser = res.data.data;
       if (newUser.role === 'admin') setAdmins(prev => [newUser, ...prev]);
       else setRegularUsers(prev => [newUser, ...prev]);
+      onStatsChange?.();
       showToast('User created successfully', 'success');
       setShowCreateForm(false);
       setCreateData({
@@ -667,23 +672,25 @@ export default function UsersTab({ showToast }) {
                         setOpenMenuId(null);
                       }}
                     />
-                    <ActionBtn
-                      icon={
-                        toggleAdminId === user._id ? (
-                          <ActivityIndicator size="small" color="#2563EB" />
-                        ) : user.role === 'admin' ? (
-                          <ShieldOff size={16} color="#374151" />
-                        ) : (
-                          <ShieldCheck size={16} color="#374151" />
-                        )
-                      }
-                      label={user.role === 'admin' ? 'Revoke admin' : 'Make admin'}
-                      disabled={toggleAdminId === user._id}
-                      onClick={() => {
-                        setRoleTarget(user);
-                        setOpenMenuId(null);
-                      }}
-                    />
+                    {user._id !== currentUser?._id && (
+                      <ActionBtn
+                        icon={
+                          toggleAdminId === user._id ? (
+                            <ActivityIndicator size="small" color="#2563EB" />
+                          ) : user.role === 'admin' ? (
+                            <ShieldOff size={16} color="#374151" />
+                          ) : (
+                            <ShieldCheck size={16} color="#374151" />
+                          )
+                        }
+                        label={user.role === 'admin' ? 'Revoke admin' : 'Make admin'}
+                        disabled={toggleAdminId === user._id}
+                        onClick={() => {
+                          setRoleTarget(user);
+                          setOpenMenuId(null);
+                        }}
+                      />
+                    )}
                     <ActionBtn
                       icon={<RefreshCw size={16} color="#374151" />}
                       label="Reset password"

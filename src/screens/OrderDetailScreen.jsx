@@ -180,7 +180,7 @@ const SectionHeader = ({ icon: Icon, title }) => (
 );
 
 export default function OrderDetailScreen() {
-  const { id } = useRoute().params;
+  const id = useRoute().params?.id;
   const navigation = useNavigation();
   const { user, loading: authLoading } = useAuth();
   const scrollRef = useRef(null);
@@ -203,6 +203,11 @@ export default function OrderDetailScreen() {
   const [invoiceLoading, setInvoiceLoading] = useState(false);
 
   const fetchOrder = useCallback(async () => {
+    if (!id) {
+      setError('Order not found');
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError('');
     try {

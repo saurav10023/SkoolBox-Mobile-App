@@ -101,6 +101,21 @@ export default function CheckoutScreen() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
   const [placedOrderId, setPlacedOrderId] = useState(null);
+  const redirectTimerRef = useRef(null);
+
+  useEffect(() => () => {
+    if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+  }, []);
+
+  const scheduleOrderRedirect = useCallback(
+    (orderId, delayMs) => {
+      if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+      redirectTimerRef.current = setTimeout(() => {
+        navigation.replace('OrderDetail', { id: orderId });
+      }, delayMs);
+    },
+    [navigation],
+  );
 
   const isPhoneValid = /^[0-9]{10}$/.test(newAddress.phone);
   const hasAddresses = addresses.length > 0;
@@ -134,11 +149,11 @@ export default function CheckoutScreen() {
   }, [user, authLoading, navigation, fetchAddresses]);
 
   useEffect(() => {
-    if (authLoading || isBuyNow || cartLoading) return;
+    if (authLoading || isBuyNow || cartLoading || placing || success || placedOrderId) return;
     if ((cart !== null && (cart.items?.length ?? 0) === 0) || (cart === null && cartError)) {
       navigation.navigate('Cart');
     }
-  }, [authLoading, isBuyNow, cartLoading, cart, cartError, navigation]);
+  }, [authLoading, isBuyNow, cartLoading, placing, success, placedOrderId, cart, cartError, navigation]);
 
   const selectedAddress = addresses.find(a => a._id === selectedAddressId);
 
@@ -168,10 +183,11 @@ export default function CheckoutScreen() {
         .map(s => s.trim())
         .filter(Boolean);
       const last = parts[parts.length - 1];
-      const city =
+      let city =
         last && /^\d{6}$/.test(last) && parts.length > 1
           ? parts[parts.length - 2]
           : last || 'N/A';
+      if (/^\d{6}$/.test(city)) city = 'N/A';
       return {
         phoneNumber: selectedAddress.phone,
         deliveryAddress: selectedAddress.fullAddress,
@@ -229,7 +245,7 @@ export default function CheckoutScreen() {
       createdOrderId = order._id;
       setPlacedOrderId(createdOrderId);
 
-      if (!isBuyNow) await fetchCart();
+      if (!isBuyNow) await fetchCart(true);
 
       const payRes = await API.post('/api/v1/payment/create-order', {
         orderId: createdOrderId,
@@ -241,7 +257,7 @@ export default function CheckoutScreen() {
           'Order created, but the payment session could not start. Taking you to your order…',
         );
         setPlacing(false);
-        setTimeout(() => navigation.replace('OrderDetail', { id: createdOrderId }), 1500);
+        scheduleOrderRedirect(createdOrderId, 1500);
         return;
       }
 
@@ -284,17 +300,17 @@ export default function CheckoutScreen() {
         });
         setSuccess(true);
         setPlacing(false);
-        setTimeout(() => navigation.replace('OrderDetail', { id: createdOrderId }), 2000);
+        scheduleOrderRedirect(createdOrderId, 2000);
       } catch {
         setError("Couldn't verify your payment. Check your orders page.");
         setPlacing(false);
-        setTimeout(() => navigation.replace('OrderDetail', { id: createdOrderId }), 1500);
+        scheduleOrderRedirect(createdOrderId, 1500);
       }
       return;
     } catch (err) {
       if (createdOrderId) {
         setError('Order created, but payment could not start. Taking you to your order…');
-        setTimeout(() => navigation.replace('OrderDetail', { id: createdOrderId }), 1500);
+        scheduleOrderRedirect(createdOrderId, 1500);
       } else {
         setError(getErrorMessage(err, "Couldn't place your order. Try again."));
       }

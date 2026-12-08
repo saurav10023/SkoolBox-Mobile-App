@@ -166,7 +166,9 @@ export default function Navbar({ navigation, route }) {
     let cancelled = false;
     const timer = setTimeout(async () => {
       try {
-        const res = await API.get(`/api/v1/products/filter?name=${encodeURIComponent(q)}&limit=6`);
+        const res = await API.get(
+          `/api/v1/products/filter?name=${encodeURIComponent(q)}&isAvailable=true&limit=6`,
+        );
         if (!cancelled) setResults(res.data?.data?.products || []);
       } catch {
         if (!cancelled) {

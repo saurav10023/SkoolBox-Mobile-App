@@ -217,8 +217,15 @@ export default function CartScreen() {
                   const isRemoving = removingItem === key;
                   const productName = item.product?.name || 'Product';
                   const productImage = item.product?.images?.[0] || null;
-                  const maxStock =
-                    item.product?.sizes?.find(s => s.size === item.size)?.stock || 99;
+                  const isPopulated = typeof item.product === 'object' && item.product !== null;
+                  const sizeEntry = isPopulated
+                    ? item.product.sizes?.find(s => s.size === item.size)
+                    : undefined;
+                  const maxStock = !isPopulated
+                    ? 99
+                    : sizeEntry !== undefined
+                      ? Math.max(0, Number(sizeEntry.stock ?? 0))
+                      : 0;
                   const minusOff = isUpdating || item.quantity <= 1;
                   const plusOff = isUpdating || item.quantity >= maxStock;
 

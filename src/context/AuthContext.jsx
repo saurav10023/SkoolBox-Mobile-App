@@ -102,6 +102,9 @@ export const AuthProvider = ({ children }) => {
   }, [refreshUser]);
 
   const login = useCallback(async data => {
+    if (!data?.user || !data?.accessToken || !data?.refreshToken) {
+      throw new Error('Invalid login response from server');
+    }
     await Promise.all([
       storage.setItem('accessToken', data.accessToken),
       storage.setItem('refreshToken', data.refreshToken),

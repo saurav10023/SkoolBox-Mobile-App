@@ -1,7 +1,7 @@
 // src/components/Hero.jsx
 // Compact mobile hero: location, banner with CTA, category shortcuts.
 import React from 'react';
-import { ImageBackground, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, ImageBackground, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import {
   ArrowRight,
@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   MapPin,
   PenLine,
+  RefreshCw,
   Shirt,
   ShieldCheck,
 } from 'lucide-react-native';
@@ -34,16 +35,43 @@ const shortcuts = [
   { id: 'shop', label: 'All', Icon: LayoutGrid },
 ];
 
-export default function Hero({ onSectionPress }) {
+export default function Hero({ onSectionPress, onRefresh, refreshing = false }) {
   const navigation = useNavigation();
   const goShop = () => navigation.navigate('Catalog');
 
   return (
     <View style={styles.root}>
       <Reveal>
-        <View style={styles.location}>
-          <MapPin size={14} color={COLORS.primary} />
-          <Text style={styles.locationText}>Now serving Gumla district</Text>
+        <View style={styles.topRow}>
+          <View style={styles.location}>
+            <MapPin size={14} color={COLORS.primary} />
+            <Text style={styles.locationText}>Now serving Gumla district</Text>
+          </View>
+
+          {!!onRefresh && (
+            <Pressable
+              onPress={onRefresh}
+              disabled={refreshing}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel="Refresh home products"
+              accessibilityState={{ disabled: refreshing, busy: refreshing }}
+              style={({ pressed }) => [
+                styles.refreshBtn,
+                refreshing && styles.refreshBtnDisabled,
+                pressed && !refreshing && styles.pressed,
+              ]}
+            >
+              {refreshing ? (
+                <ActivityIndicator size="small" color={COLORS.primary} />
+              ) : (
+                <RefreshCw size={13} color={COLORS.primary} strokeWidth={2.1} />
+              )}
+              <Text style={styles.refreshText}>
+                {refreshing ? 'Refreshing' : 'Refresh'}
+              </Text>
+            </Pressable>
+          )}
         </View>
       </Reveal>
 
@@ -101,8 +129,20 @@ export default function Hero({ onSectionPress }) {
 const styles = StyleSheet.create({
   root: { backgroundColor: COLORS.white, paddingHorizontal: 16, paddingVertical: 12, gap: 14 },
 
-  location: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 },
+  location: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
   locationText: { fontSize: 12, fontWeight: '600', color: COLORS.muted },
+  refreshBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    minHeight: 30,
+    paddingHorizontal: 11,
+    borderRadius: 999,
+    backgroundColor: COLORS.primarySoft,
+  },
+  refreshBtnDisabled: { opacity: 0.7 },
+  refreshText: { fontSize: 12, fontWeight: '700', color: COLORS.primary },
 
   banner: { minHeight: 200 },
   bannerImage: { borderRadius: 20 },

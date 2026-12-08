@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { AlertCircle, ChevronRight, ShoppingBag } from 'lucide-react-native';
+import { AlertCircle, ChevronRight, RefreshCw, ShoppingBag } from 'lucide-react-native';
 import Reveal from '@/components/Reveal';
 import ProductCard, { SkeletonCard } from '@/components/ProductCard';
 
@@ -107,11 +107,18 @@ export default function CategorySection({
       {tabs}
 
       {!!error && (
-        <View style={styles.errorBox}>
+        <View style={styles.errorBox} accessibilityRole="alert">
           <AlertCircle size={16} color="#DC2626" />
           <Text style={styles.errorText}>{error}</Text>
           {onRetry && !loading && (
-            <Pressable onPress={onRetry} hitSlop={10}>
+            <Pressable
+              onPress={onRetry}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Retry loading ${title}`}
+              style={({ pressed }) => [styles.retryPill, pressed && styles.pressed]}
+            >
+              <RefreshCw size={12} color="#DC2626" strokeWidth={2.2} />
               <Text style={styles.retryText}>Retry</Text>
             </Pressable>
           )}
@@ -130,7 +137,7 @@ export default function CategorySection({
         <View style={styles.grid}>
           {loading ? (
             Array.from({ length: limit }).map((_, i) => <SkeletonCard key={i} width={cardW} />)
-          ) : products.length === 0 ? (
+          ) : products.length === 0 && !error ? (
             <View style={styles.empty}>
               <EmptyIcon size={28} color="#9CA3AF" />
               <Text style={styles.emptyText}>{emptyText}</Text>
@@ -162,7 +169,17 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF2F2',
   },
   errorText: { color: '#DC2626', fontSize: 13, flex: 1 },
-  retryText: { color: '#DC2626', fontSize: 13, fontWeight: '700' },
+  retryPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+  },
+  retryText: { color: '#DC2626', fontSize: 12, fontWeight: '700' },
+  pressed: { opacity: 0.75, transform: [{ scale: 0.97 }] },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
   pager: { marginHorizontal: -H_PADDING },
   page: { paddingHorizontal: H_PADDING, alignContent: 'flex-start' },

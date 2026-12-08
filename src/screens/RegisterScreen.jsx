@@ -220,16 +220,6 @@ export default function RegisterScreen({ navigation }) {
       data.append('username', formData.username.trim());
       data.append('password', formData.password);
 
-      const hasAddress = Object.values(address).some(v => v.trim() !== '');
-      if (hasAddress) {
-        const cleanAddress = {};
-        if (address.street.trim()) cleanAddress.street = address.street.trim();
-        if (address.city.trim()) cleanAddress.city = address.city.trim();
-        if (address.state.trim()) cleanAddress.state = address.state.trim();
-        if (address.pincode.trim()) cleanAddress.pincode = address.pincode.trim();
-        data.append('address', JSON.stringify(cleanAddress));
-      }
-
       if (avatar?.uri) {
         data.append('avatar', {
           uri: avatar.uri,
@@ -249,7 +239,40 @@ export default function RegisterScreen({ navigation }) {
       } catch {
         // non-blocking
       }
-      await login(res.data.data);
+
+      // Backend /register returns the user without tokens; log in immediately if tokens aren't included.
+      let authData = res.data?.data;
+      if (!authData?.accessToken || !authData?.refreshToken || !authData?.user) {
+        const loginRes = await API.post(
+          '/api/v1/users/login',
+          { loginId: formData.username.trim(), password: formData.password },
+          { _skipAuthRedirect: true },
+        );
+        authData = loginRes.data?.data;
+      }
+
+      await login(authData);
+
+      // Save optional delivery address via /addresses so its schema matches { name, phone, fullAddress, isDefault }.
+      const addressParts = [
+        address.street.trim(),
+        address.city.trim(),
+        address.state.trim(),
+        address.pincode.trim(),
+      ].filter(Boolean);
+      if (addressParts.length > 0) {
+        try {
+          await API.post('/api/v1/users/addresses', {
+            name: formData.username.trim(),
+            phone: mobileNumber,
+            fullAddress: addressParts.join(', '),
+            isDefault: true,
+          });
+        } catch {
+          // non-blocking: user is already registered and logged in
+        }
+      }
+
       navigation.replace('Home');
     } catch (err) {
       const msg = err?.response?.data?.message || '';

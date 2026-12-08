@@ -1,11 +1,13 @@
 // src/components/BagSection.jsx  (port of Bag.jsx)
-import React from 'react';
+import React, { forwardRef, useImperativeHandle } from 'react';
 import { ShoppingBag } from 'lucide-react-native';
 import CategorySection from '@/components/CategorySection';
 import useCategoryProducts from '@/hooks/UseCategoryProducts';
 
-export default function BagSection() {
+const BagSection = forwardRef(function BagSection(_, ref) {
   const { products, loading, error, refetch } = useCategoryProducts('bag', 'Failed to load bags');
+
+  useImperativeHandle(ref, () => ({ refetch }), [refetch]);
 
   return (
     <CategorySection
@@ -22,4 +24,6 @@ export default function BagSection() {
       onRetry={refetch}
     />
   );
-}
+});
+
+export default BagSection;

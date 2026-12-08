@@ -2,8 +2,8 @@
 // The Navbar is now the stack header (see RootNavigator), so Home no longer renders it.
 // Home only reports its scroll position and exposes scrollToSection through NavbarContext.
 
-import React, { useCallback, useEffect, useRef } from 'react';
-import { ScrollView, View } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { RefreshControl, ScrollView, View } from 'react-native';
 import { useFocusEffect, useRoute } from '@react-navigation/native';
 import { useNavbarHeight } from '@/components/Navbar';
 import { useNavbarState } from '@/context/NavbarContext';
@@ -19,8 +19,37 @@ export default function HomeScreen() {
   const { setScrolled, registerSectionHandler } = useNavbarState();
 
   const scrollRef = useRef(null);
+  const uniformRef = useRef(null);
+  const socksRef = useRef(null);
+  const bagRef = useRef(null);
   const positions = useRef({});
   const offsetY = useRef(0);
+  const mountedRef = useRef(true);
+  const refreshingRef = useRef(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const handleRefresh = useCallback(async () => {
+    if (refreshingRef.current) return;
+    refreshingRef.current = true;
+    setRefreshing(true);
+    try {
+      await Promise.allSettled([
+        uniformRef.current?.refetch?.(),
+        socksRef.current?.refetch?.(),
+        bagRef.current?.refetch?.(),
+      ]);
+    } finally {
+      refreshingRef.current = false;
+      if (mountedRef.current) setRefreshing(false);
+    }
+  }, []);
 
   const scrollToSection = useCallback(
     id => {
@@ -73,16 +102,25 @@ export default function HomeScreen() {
         scrollEventThrottle={16}
         contentContainerStyle={{ flexGrow: 1, paddingTop: navH }}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            progressViewOffset={navH}
+            colors={['#2563EB']}
+            tintColor="#2563EB"
+          />
+        }
       >
-        <Hero onSectionPress={scrollToSection} />
+        <Hero onSectionPress={scrollToSection} onRefresh={handleRefresh} refreshing={refreshing} />
         <View collapsable={false} onLayout={track('uniform')}>
-          <UniformSection />
+          <UniformSection ref={uniformRef} />
         </View>
         <View collapsable={false} onLayout={track('socks')}>
-          <SocksSection />
+          <SocksSection ref={socksRef} />
         </View>
         <View collapsable={false} onLayout={track('bags')}>
-          <BagSection />
+          <BagSection ref={bagRef} />
         </View>
         <Footer
           variant="full"

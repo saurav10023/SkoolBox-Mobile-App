@@ -183,7 +183,9 @@ const RevenueTrendCard = ({ data = [] }) => {
         Icon={TrendingUp}
         title="Revenue trend"
         subtitle={
-          data.length ? `Paid orders over the last ${data.length} days` : 'Paid orders over time'
+          data.length
+            ? `Paid orders across ${data.length} active day${data.length === 1 ? '' : 's'}`
+            : 'Paid orders over time'
         }
       />
 
@@ -240,18 +242,26 @@ const RevenueTrendCard = ({ data = [] }) => {
           />
           {points.length > 0 && (
             <>
-              <SvgText x={points[0].x} y={chartH - 4} fontSize="10" fill="#64748B">
-                {points[0].period}
-              </SvgText>
               <SvgText
-                x={points[points.length - 1].x}
+                x={points[0].x}
                 y={chartH - 4}
                 fontSize="10"
                 fill="#64748B"
-                textAnchor="end"
+                textAnchor={points.length === 1 ? 'middle' : 'start'}
               >
-                {points[points.length - 1].period}
+                {points[0].period}
               </SvgText>
+              {points.length > 1 && (
+                <SvgText
+                  x={points[points.length - 1].x}
+                  y={chartH - 4}
+                  fontSize="10"
+                  fill="#64748B"
+                  textAnchor="end"
+                >
+                  {points[points.length - 1].period}
+                </SvgText>
+              )}
             </>
           )}
         </Svg>

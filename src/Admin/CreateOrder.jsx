@@ -33,7 +33,7 @@ const PAYMENT_OPTS = [
   { v: 'refund_completed', l: 'Refund completed' },
 ];
 
-export default function CreateOrder({ showToast }) {
+export default function CreateOrder({ showToast, onOrderCreated }) {
   const insets = useSafeAreaInsets();
   const [products, setProducts] = useState([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
@@ -61,7 +61,7 @@ export default function CreateOrder({ showToast }) {
 
   const fetchProducts = useCallback(async () => {
     try {
-      const res = await API.get('/api/v1/products');
+      const res = await API.get('/api/v1/products', { params: { limit: 500 } });
       setProducts(res.data.data || []);
     } catch {
       showToast('Failed to fetch products', 'error');
@@ -192,6 +192,7 @@ export default function CreateOrder({ showToast }) {
       });
       showToast('Order created successfully', 'success');
       resetForm();
+      onOrderCreated?.();
     } catch (err) {
       showToast(getErrorMessage(err, 'Failed to create order'), 'error');
     } finally {

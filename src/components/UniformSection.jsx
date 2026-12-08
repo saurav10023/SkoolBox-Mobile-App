@@ -1,5 +1,5 @@
 // src/components/UniformSection.jsx  (port of Uniform.jsx)
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ShoppingBag } from 'lucide-react-native';
 import CategorySection from '@/components/CategorySection';
@@ -8,9 +8,11 @@ import { isSetProduct } from '@/utils/product';
 
 const PAD = 4; // inner padding of the track
 
-export default function UniformSection() {
+const UniformSection = forwardRef(function UniformSection(_, ref) {
   const { products, loading, error, refetch } = useCategoryProducts('uniform', 'Failed to load uniforms');
   const [activeTab, setActiveTab] = useState('all');
+
+  useImperativeHandle(ref, () => ({ refetch }), [refetch]);
 
   const { sets, individual, filtered } = useMemo(() => {
     const setsList = products.filter(isSetProduct);
@@ -93,7 +95,9 @@ export default function UniformSection() {
       pagerKey={activeTab}
     />
   );
-}
+});
+
+export default UniformSection;
 
 const styles = StyleSheet.create({
   track: {
