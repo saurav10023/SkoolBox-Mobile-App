@@ -3,7 +3,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Pressable,
@@ -40,6 +39,7 @@ import {
 } from 'lucide-react-native';
 import { launchImageLibrary } from 'react-native-image-picker';
 import API, { getErrorMessage } from '@/api/axios';
+import { useAppAlert } from '@/context/AlertContext';
 import { useAuth } from '@/context/AuthContext';
 import Footer from '@/components/Footer';
 import Pulse from '@/components/Pulse';
@@ -81,6 +81,7 @@ const formatOrderDate = dateStr => {
 export default function ProfileScreen() {
   const navigation = useNavigation();
   const { user, setUser } = useAuth();
+  const { showAlert } = useAppAlert();
   const scrollRef = useRef(null);
 
   const [orders, setOrders] = useState([]);
@@ -796,10 +797,17 @@ export default function ProfileScreen() {
 
                       <Pressable
                         onPress={() =>
-                          Alert.alert('Delete address?', addr.name, [
-                            { text: 'Cancel', style: 'cancel' },
-                            { text: 'Delete', style: 'destructive', onPress: () => handleDeleteAddress(addr._id) },
-                          ])
+                          showAlert({
+                            title: 'Delete address?',
+                            message: addr.name
+                              ? `Remove "${addr.name}" from your saved addresses?`
+                              : 'Remove this saved address?',
+                            tone: 'danger',
+                            icon: Trash2,
+                            confirmLabel: 'Delete',
+                            cancelLabel: 'Cancel',
+                            onConfirm: () => handleDeleteAddress(addr._id),
+                          })
                         }
                         disabled={deletingId === addr._id}
                         hitSlop={8}

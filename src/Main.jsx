@@ -5,6 +5,7 @@ import { StatusBar } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { NavigationContainer } from '@react-navigation/native';
 
+import { AlertProvider } from '@/context/AlertContext';
 import { AuthProvider } from '@/context/AuthContext';
 import { CartProvider } from '@/context/CartContext';
 import RootNavigator from '@/navigation/RootNavigator';
@@ -14,15 +15,17 @@ export default function Main() {
   return (
     <SafeAreaProvider>
       <StatusBar barStyle="dark-content" />
-      <AuthProvider>
-        <CartProvider>
-          <NavigationContainer>
-            <NavbarProvider>
-              <RootNavigator />
-            </NavbarProvider>
-          </NavigationContainer>
-        </CartProvider>
-      </AuthProvider>
+      <AlertProvider>
+        <AuthProvider>
+          <CartProvider>
+            <NavigationContainer>
+              <NavbarProvider>
+                <RootNavigator />
+              </NavbarProvider>
+            </NavigationContainer>
+          </CartProvider>
+        </AuthProvider>
+      </AlertProvider>
     </SafeAreaProvider>
   );
 }

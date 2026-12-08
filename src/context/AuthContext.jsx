@@ -81,18 +81,18 @@ export const AuthProvider = ({ children }) => {
         return;
       }
 
-      // Show the cached user immediately, verify in the background
+      // Show the cached user immediately and verify in the background without blocking startup
       if (storedUser && storedUser !== 'undefined') {
         try {
           setUserState(JSON.parse(storedUser));
-          setLoading(false);
         } catch (err) {
           console.warn('[auth] Corrupted user in storage:', err);
           await storage.removeItem('user');
         }
       }
 
-      await refreshUser();
+      setLoading(false);
+      refreshUser();
     };
 
     restore();

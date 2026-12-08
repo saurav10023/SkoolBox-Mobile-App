@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Animated,
   Easing,
   Image,
@@ -35,6 +34,7 @@ import {
   User,
   X,
 } from 'lucide-react-native';
+import { useAppAlert } from '@/context/AlertContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import { useNavbarState } from '@/context/NavbarContext';
@@ -119,6 +119,7 @@ export default function Navbar({ navigation, route }) {
   const insets = useSafeAreaInsets();
   const { width: screenW } = useWindowDimensions();
   const { user, logout } = useAuth();
+  const { showAlert } = useAppAlert();
   const { cartCount } = useCart();
   const { scrolled, scrollToSection: scrollOnScreen } = useNavbarState();
 
@@ -242,22 +243,29 @@ export default function Navbar({ navigation, route }) {
   };
 
   const handleLogout = () => {
-    Alert.alert('Log out?', 'You will need to log in again.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Log out',
-        style: 'destructive',
-        onPress: () =>
-          closeMenu(async () => {
-            try {
-              await logout();
-              nav.navigate('Login');
-            } catch {
-              Alert.alert('Could not log out', 'Please try again.');
-            }
-          }),
-      },
-    ]);
+    closeMenu(() => {
+      showAlert({
+        title: 'Log out?',
+        message: 'You will need to log in again to access your cart and orders.',
+        tone: 'danger',
+        icon: LogOut,
+        confirmLabel: 'Log out',
+        cancelLabel: 'Cancel',
+        onConfirm: async () => {
+          try {
+            await logout();
+            nav.navigate('Login');
+          } catch {
+            showAlert({
+              title: 'Could not log out',
+              message: 'Please try again.',
+              tone: 'danger',
+              confirmLabel: 'OK',
+            });
+          }
+        },
+      });
+    });
   };
 
   const isActive = category =>

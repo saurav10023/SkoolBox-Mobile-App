@@ -2,7 +2,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Modal,
   Pressable,
@@ -34,6 +33,7 @@ import {
 import API, { getErrorMessage } from '@/api/axios';
 import RazorpayCheckout from 'react-native-razorpay';
 import { generateInvoice } from '@/utils/generateInvoice';
+import { useAppAlert } from '@/context/AlertContext';
 import { useAuth } from '@/context/AuthContext';
 import Footer from '@/components/Footer';
 import Pulse from '@/components/Pulse';
@@ -183,6 +183,7 @@ export default function OrderDetailScreen() {
   const id = useRoute().params?.id;
   const navigation = useNavigation();
   const { user, loading: authLoading } = useAuth();
+  const { showAlert } = useAppAlert();
   const scrollRef = useRef(null);
 
   const [order, setOrder] = useState(null);
@@ -324,7 +325,12 @@ export default function OrderDetailScreen() {
     try {
       await generateInvoice(order);
     } catch (err) {
-      Alert.alert('Invoice error', getErrorMessage(err, "Couldn't generate the invoice PDF."));
+      showAlert({
+        title: 'Invoice error',
+        message: getErrorMessage(err, "Couldn't generate the invoice PDF."),
+        tone: 'danger',
+        confirmLabel: 'OK',
+      });
     } finally {
       setInvoiceLoading(false);
     }

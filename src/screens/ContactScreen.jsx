@@ -1,7 +1,6 @@
 // src/screens/ContactScreen.jsx
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Alert,
   KeyboardAvoidingView,
   Linking,
   Pressable,
@@ -25,6 +24,7 @@ import {
   ShoppingBag,
 } from 'lucide-react-native';
 import Svg, { Path } from 'react-native-svg';
+import { useAppAlert } from '@/context/AlertContext';
 import { useAuth } from '@/context/AuthContext';
 import Footer from '@/components/Footer';
 import Reveal from '@/components/Reveal';
@@ -45,17 +45,23 @@ const WhatsAppSvg = ({ size = 18, color = '#FFFFFF' }) => (
   </Svg>
 );
 
-const openUrl = async url => {
+const openUrl = async (url, showAlert) => {
   try {
     await Linking.openURL(url);
   } catch {
-    Alert.alert('Unable to open', 'Could not launch the requested app on this device.');
+    showAlert({
+      title: 'Unable to open',
+      message: 'Could not launch the requested app on this device.',
+      tone: 'warning',
+      confirmLabel: 'OK',
+    });
   }
 };
 
 export default function ContactScreen() {
   const navigation = useNavigation();
   const { user } = useAuth();
+  const { showAlert } = useAppAlert();
   const { width } = useWindowDimensions();
   const scrollRef = useRef(null);
 
@@ -96,7 +102,7 @@ export default function ContactScreen() {
     }
     setError('');
     const text = encodeURIComponent(buildComposedText());
-    openUrl(`https://wa.me/${STORE_PHONE}?text=${text}`);
+    openUrl(`https://wa.me/${STORE_PHONE}?text=${text}`, showAlert);
   };
 
   const handleSendEmail = () => {
@@ -107,7 +113,7 @@ export default function ContactScreen() {
     setError('');
     const subject = encodeURIComponent(`[Skool Box] ${topic}`);
     const body = encodeURIComponent(buildComposedText());
-    openUrl(`mailto:${STORE_EMAIL}?subject=${subject}&body=${body}`);
+    openUrl(`mailto:${STORE_EMAIL}?subject=${subject}&body=${body}`, showAlert);
   };
 
   return (
@@ -147,7 +153,7 @@ export default function ContactScreen() {
               ].map(({ title, sub, Icon, url }, i) => (
                 <Pressable
                   key={title}
-                  onPress={() => openUrl(url)}
+                  onPress={() => openUrl(url, showAlert)}
                   accessibilityRole="button"
                   style={({ pressed }) => [styles.channelRow, i > 0 && styles.divider, pressed && styles.pressed]}
                 >
@@ -261,7 +267,7 @@ export default function ContactScreen() {
                   Gumla, Jharkhand, India{'\n'}Serving schools across the Gumla district.
                 </Text>
                 <Pressable
-                  onPress={() => openUrl(MAPS_URL)}
+                  onPress={() => openUrl(MAPS_URL, showAlert)}
                   style={({ pressed }) => [styles.mapsBtn, pressed && styles.pressed]}
                 >
                   <MapPin size={14} color={BLUE} />

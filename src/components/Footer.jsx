@@ -1,8 +1,9 @@
 // src/components/Footer.jsx  (full & compact variants)
 import React from 'react';
-import { Alert, Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useAppAlert } from '@/context/AlertContext';
 import {
   ArrowUp,
   Backpack,
@@ -46,11 +47,16 @@ const COMPACT_LINKS = [
   { label: 'Contact', screen: 'Contact', Icon: Phone },
 ];
 
-const openExternal = async url => {
+const openExternal = async (url, showAlert) => {
   try {
     await Linking.openURL(url);
   } catch {
-    Alert.alert('Unable to open', 'Could not open this link on your device.');
+    showAlert({
+      title: 'Unable to open',
+      message: 'Could not open this link on your device.',
+      tone: 'warning',
+      confirmLabel: 'OK',
+    });
   }
 };
 
@@ -69,6 +75,7 @@ const Row = ({ Icon, label, onPress, last }) => (
 export default function Footer({ variant = 'full', onSectionPress, onBackToTop, extraBottom = 0 }) {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const { showAlert } = useAppAlert();
   const full = variant !== 'compact';
 
   const now = new Date();
@@ -107,9 +114,9 @@ export default function Footer({ variant = 'full', onSectionPress, onBackToTop, 
         {full && (
           <>
             <View style={styles.card}>
-              <Row Icon={MessageCircle} label="Chat on WhatsApp" onPress={() => openExternal(WA_LINK)} />
-              <Row Icon={Phone} label="+91 70043 35880" onPress={() => openExternal(`tel:+${PHONE}`)} />
-              <Row Icon={Mail} label={EMAIL} onPress={() => openExternal(`mailto:${EMAIL}`)} />
+              <Row Icon={MessageCircle} label="Chat on WhatsApp" onPress={() => openExternal(WA_LINK, showAlert)} />
+              <Row Icon={Phone} label="+91 70043 35880" onPress={() => openExternal(`tel:+${PHONE}`, showAlert)} />
+              <Row Icon={Mail} label={EMAIL} onPress={() => openExternal(`mailto:${EMAIL}`, showAlert)} />
               <Row Icon={MapPin} label="Visit our store" onPress={() => navigation.navigate('Contact')} last />
             </View>
 
@@ -151,7 +158,7 @@ export default function Footer({ variant = 'full', onSectionPress, onBackToTop, 
         <View style={styles.bottom}>
           <View style={styles.credits}>
             <Text style={styles.small}>© {now.getFullYear()} Skool Box Store</Text>
-            <Pressable onPress={() => openExternal(PORTFOLIO_URL)} hitSlop={8}>
+            <Pressable onPress={() => openExternal(PORTFOLIO_URL, showAlert)} hitSlop={8}>
               <Text style={styles.small}>
                 Developed by <Text style={styles.dev}>Kumar Saurav</Text>
               </Text>
@@ -169,7 +176,7 @@ export default function Footer({ variant = 'full', onSectionPress, onBackToTop, 
         </View>
 
         {!full && (
-          <Pressable onPress={() => openExternal(WA_LINK)} style={styles.waLink}>
+          <Pressable onPress={() => openExternal(WA_LINK, showAlert)} style={styles.waLink}>
             <MessageCircle size={16} color="#2563EB" />
             <Text style={styles.waText}>Chat on WhatsApp</Text>
           </Pressable>
