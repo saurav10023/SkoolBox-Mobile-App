@@ -1,0 +1,25 @@
+// src/components/BagSection.jsx  (port of Bag.jsx)
+import React from 'react';
+import { ShoppingBag } from 'lucide-react-native';
+import CategorySection from '@/components/CategorySection';
+import useCategoryProducts from '@/hooks/UseCategoryProducts';
+
+export default function BagSection() {
+  const { products, loading, error, refetch } = useCategoryProducts('bag', 'Failed to load bags');
+
+  return (
+    <CategorySection
+      title="School Bags"
+      subtitle="Durable and spacious bags for every student"
+      category="bag"
+      viewAllLabel="View All Bags"
+      emptyText="No bags available right now"
+      EmptyIcon={ShoppingBag}
+      products={products}
+      hasAny={products.length > 0}
+      loading={loading}
+      error={error}
+      onRetry={refetch}
+    />
+  );
+}
