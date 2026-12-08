@@ -14,8 +14,8 @@ import {
 } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import {
+  ChevronRight,
   Clock,
-  ExternalLink,
   Mail,
   MapPin,
   MessageCircle,
@@ -23,7 +23,6 @@ import {
   Phone,
   Send,
   ShoppingBag,
-  Sparkles,
 } from 'lucide-react-native';
 import Svg, { Path } from 'react-native-svg';
 import { useAuth } from '@/context/AuthContext';
@@ -31,7 +30,6 @@ import Footer from '@/components/Footer';
 import Reveal from '@/components/Reveal';
 
 const BLUE = '#2563EB';
-const BLUE_DARK = '#1D4ED8';
 const GREEN = '#16A34A';
 
 const STORE_PHONE = '917004335880';
@@ -40,13 +38,6 @@ const STORE_EMAIL = 'skoolboxgumla@gmail.com';
 const MAPS_URL = 'https://maps.google.com/?q=Gumla,Jharkhand,India';
 
 const TOPICS = ['Size & Fitting', 'Order Help', 'Bulk / School Inquiry', 'Other'];
-
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const STORE_HOURS = [1, 2, 3, 4, 5, 6, 0].map(i => ({
-  day: DAYS[i],
-  index: i,
-  open: i !== 0,
-}));
 
 const WhatsAppSvg = ({ size = 18, color = '#FFFFFF' }) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill={color}>
@@ -121,9 +112,6 @@ export default function ContactScreen() {
 
   return (
     <View style={styles.page}>
-      <View style={[styles.blob, styles.blob1]} pointerEvents="none" />
-      <View style={[styles.blob, styles.blob2]} pointerEvents="none" />
-
       <KeyboardAvoidingView behavior="padding" style={styles.flex1}>
         <ScrollView
           ref={scrollRef}
@@ -135,97 +123,53 @@ export default function ContactScreen() {
           {/* Header */}
           <Reveal>
             <View style={styles.headerBlock}>
-              <View style={styles.pill}>
-                <Sparkles size={12} color={BLUE} />
-                <Text style={styles.pillText}>Contact Us</Text>
-              </View>
               <Text style={styles.title}>We're here to help</Text>
               <Text style={styles.subtitle}>
-                Questions about school uniform sizes, delivery, or bulk orders in Gumla? Reach us
-                instantly.
+                Ask about sizes, delivery or bulk orders in Gumla.
               </Text>
             </View>
           </Reveal>
 
           {/* Direct Contact Channels */}
           <Reveal delay={60}>
-            <View style={[styles.channelsGrid, isWide && styles.channelsGridWide]}>
-              <Pressable
-                onPress={() =>
-                  openUrl(
-                    `https://wa.me/${STORE_PHONE}?text=${encodeURIComponent(
-                      'Hi! I have a question about Skool Box Store.',
-                    )}`,
-                  )
-                }
-                style={({ pressed }) => [
-                  styles.channelCard,
-                  styles.channelWa,
-                  isWide && styles.flex1,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <View style={[styles.channelIcon, { backgroundColor: GREEN }]}>
-                  <WhatsAppSvg size={18} color="#fff" />
-                </View>
-                <View style={styles.flex1}>
-                  <Text style={styles.channelTitle}>WhatsApp Support</Text>
-                  <Text style={styles.channelSub}>Fastest reply · Tap to chat</Text>
-                </View>
-                <ExternalLink size={14} color={GREEN} />
-              </Pressable>
-
-              <Pressable
-                onPress={() => openUrl(`tel:+${STORE_PHONE}`)}
-                style={({ pressed }) => [
-                  styles.channelCard,
-                  isWide && styles.flex1,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <View style={[styles.channelIcon, { backgroundColor: BLUE }]}>
-                  <Phone size={16} color="#fff" />
-                </View>
-                <View style={styles.flex1}>
-                  <Text style={styles.channelTitle}>Call Store</Text>
-                  <Text style={styles.channelSub}>{STORE_PHONE_DISPLAY}</Text>
-                </View>
-                <ExternalLink size={14} color={BLUE} />
-              </Pressable>
-
-              <Pressable
-                onPress={() => openUrl(`mailto:${STORE_EMAIL}`)}
-                style={({ pressed }) => [
-                  styles.channelCard,
-                  isWide && styles.flex1,
-                  pressed && styles.pressed,
-                ]}
-              >
-                <View style={[styles.channelIcon, { backgroundColor: BLUE_DARK }]}>
-                  <Mail size={16} color="#fff" />
-                </View>
-                <View style={styles.flex1}>
-                  <Text style={styles.channelTitle}>Email Us</Text>
-                  <Text style={styles.channelSub} numberOfLines={1}>
-                    {STORE_EMAIL}
-                  </Text>
-                </View>
-                <ExternalLink size={14} color={BLUE} />
-              </Pressable>
+            <View style={styles.channels}>
+              {[
+                {
+                  title: 'WhatsApp',
+                  sub: 'Fastest reply',
+                  Icon: MessageCircle,
+                  url: `https://wa.me/${STORE_PHONE}?text=${encodeURIComponent(
+                    'Hi! I have a question about Skool Box Store.',
+                  )}`,
+                },
+                { title: 'Call store', sub: STORE_PHONE_DISPLAY, Icon: Phone, url: `tel:+${STORE_PHONE}` },
+                { title: 'Email us', sub: STORE_EMAIL, Icon: Mail, url: `mailto:${STORE_EMAIL}` },
+              ].map(({ title, sub, Icon, url }, i) => (
+                <Pressable
+                  key={title}
+                  onPress={() => openUrl(url)}
+                  accessibilityRole="button"
+                  style={({ pressed }) => [styles.channelRow, i > 0 && styles.divider, pressed && styles.pressed]}
+                >
+                  <View style={styles.channelIcon}>
+                    <Icon size={18} color={BLUE} />
+                  </View>
+                  <View style={styles.flex1}>
+                    <Text style={styles.channelTitle}>{title}</Text>
+                    <Text style={styles.channelSub} numberOfLines={1}>{sub}</Text>
+                  </View>
+                  <ChevronRight size={16} color="#9CA3AF" />
+                </Pressable>
+              ))}
             </View>
           </Reveal>
 
           {/* Send Message Card */}
           <Reveal delay={120}>
             <View style={styles.glassCard}>
-              <View style={styles.sectionHeader}>
-                <View style={styles.iconChipSm}>
-                  <MessageCircle size={15} color={BLUE} />
-                </View>
-                <View style={styles.flex1}>
-                  <Text style={styles.sectionTitle}>Send a Message</Text>
-                  <Text style={styles.sectionSub}>Opens pre-filled in WhatsApp or Email</Text>
-                </View>
+              <View>
+                <Text style={styles.sectionTitle}>Send a message</Text>
+                <Text style={styles.sectionSub}>Opens pre-filled in WhatsApp or email</Text>
               </View>
 
               <Text style={styles.label}>Topic</Text>
@@ -300,7 +244,7 @@ export default function ContactScreen() {
                   onPress={handleSendEmail}
                   style={({ pressed }) => [styles.blueOutlineBtn, pressed && styles.pressed]}
                 >
-                  <Send size={14} color={BLUE_DARK} />
+                  <Send size={14} color={BLUE} />
                   <Text style={styles.blueOutlineText}>Send via Email</Text>
                 </Pressable>
               </View>
@@ -311,12 +255,7 @@ export default function ContactScreen() {
           <Reveal delay={180}>
             <View style={[styles.infoSplit, isWide && styles.infoSplitWide]}>
               <View style={[styles.glassCard, isWide && styles.flex1]}>
-                <View style={styles.sectionHeader}>
-                  <View style={styles.iconChipSm}>
-                    <MapPin size={15} color={BLUE} />
-                  </View>
-                  <Text style={styles.sectionTitle}>Store Address</Text>
-                </View>
+                <Text style={styles.sectionTitle}>Store address</Text>
                 <Text style={styles.addrMain}>Skool Box Store</Text>
                 <Text style={styles.addrSub}>
                   Gumla, Jharkhand, India{'\n'}Serving schools across the Gumla district.
@@ -325,18 +264,16 @@ export default function ContactScreen() {
                   onPress={() => openUrl(MAPS_URL)}
                   style={({ pressed }) => [styles.mapsBtn, pressed && styles.pressed]}
                 >
-                  <MapPin size={13} color={BLUE_DARK} />
+                  <MapPin size={14} color={BLUE} />
                   <Text style={styles.mapsBtnText}>Open in Maps</Text>
                 </Pressable>
               </View>
 
               <View style={[styles.glassCard, isWide && styles.flex1]}>
                 <View style={styles.hoursTop}>
-                  <View style={styles.sectionHeader}>
-                    <View style={styles.iconChipSm}>
-                      <Clock size={15} color={BLUE} />
-                    </View>
-                    <Text style={styles.sectionTitle}>Store Hours</Text>
+                  <View style={styles.hoursTitle}>
+                    <Clock size={16} color={BLUE} />
+                    <Text style={styles.sectionTitle}>Store hours</Text>
                   </View>
                   <View
                     style={[
@@ -344,12 +281,6 @@ export default function ContactScreen() {
                       isOpenNow ? styles.statusBadgeOpen : styles.statusBadgeClosed,
                     ]}
                   >
-                    <View
-                      style={[
-                        styles.statusDot,
-                        { backgroundColor: isOpenNow ? GREEN : '#DC2626' },
-                      ]}
-                    />
                     <Text
                       style={[
                         styles.statusBadgeText,
@@ -361,48 +292,12 @@ export default function ContactScreen() {
                   </View>
                 </View>
 
-                <View style={styles.daysGrid}>
-                  {STORE_HOURS.map(({ day, index, open }) => {
-                    const isToday = index === dayIndex;
-                    return (
-                      <View key={day} style={styles.dayItem}>
-                        <Text
-                          style={[
-                            styles.dayName,
-                            { color: isToday ? BLUE : '#6B7280' },
-                          ]}
-                        >
-                          {day}
-                        </Text>
-                        <View
-                          style={[
-                            styles.dayPill,
-                            open ? styles.dayPillOpen : styles.dayPillClosed,
-                            isToday && styles.dayPillToday,
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              styles.dayPillText,
-                              {
-                                color: isToday ? '#fff' : open ? BLUE_DARK : '#9CA3AF',
-                              },
-                            ]}
-                          >
-                            {open ? '✓' : '✕'}
-                          </Text>
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
-
-                <View style={styles.hoursTable}>
-                  <View style={styles.hoursRow}>
-                    <Text style={styles.hoursDayLabel}>Mon – Sat</Text>
-                    <Text style={styles.hoursTimeVal}>9:00 AM – 6:00 PM</Text>
+                <View>
+                  <View style={[styles.hoursRow, dayIndex !== 0 && styles.today]}>
+                    <Text style={styles.hoursDayLabel}>Monday – Saturday</Text>
+                    <Text style={styles.hoursTimeVal}>9 AM – 6 PM</Text>
                   </View>
-                  <View style={styles.hoursRow}>
+                  <View style={[styles.hoursRow, dayIndex === 0 && styles.today]}>
                     <Text style={styles.hoursDayLabel}>Sunday</Text>
                     <Text style={styles.hoursClosedVal}>Closed</Text>
                   </View>
@@ -442,235 +337,74 @@ export default function ContactScreen() {
   );
 }
 
+const row = { flexDirection: 'row', alignItems: 'center' };
+const center = { alignItems: 'center', justifyContent: 'center' };
+const button = { ...row, justifyContent: 'center', gap: 8, minHeight: 46, paddingHorizontal: 20, borderRadius: 999 };
+const card = { borderRadius: 16, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7' };
+
 const styles = StyleSheet.create({
   flex1: { flex: 1 },
-  pressed: { opacity: 0.8 },
-  page: { flex: 1, backgroundColor: '#EFF6FF' },
-  blob: { position: 'absolute', borderRadius: 999 },
-  blob1: {
-    width: 300,
-    height: 300,
-    top: -110,
-    right: -90,
-    backgroundColor: 'rgba(37,99,235,0.13)',
-  },
-  blob2: {
-    width: 260,
-    height: 260,
-    bottom: 100,
-    left: -90,
-    backgroundColor: 'rgba(245,158,11,0.1)',
-  },
+  pressed: { opacity: 0.7 },
+  page: { flex: 1, backgroundColor: '#F8FAFC' },
   scrollOuter: { flexGrow: 1 },
-  scrollContent: {
-    flex: 1,
-    maxWidth: 1040,
-    width: '100%',
-    alignSelf: 'center',
-    padding: 16,
-    paddingBottom: 24,
-    gap: 16,
-  },
+  scrollContent: { flex: 1, width: '100%', maxWidth: 1040, alignSelf: 'center', padding: 16, gap: 12 },
 
-  headerBlock: { gap: 6 },
-  pill: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.85)',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-  },
-  pillText: { fontSize: 12, fontWeight: '700', color: BLUE_DARK },
-  title: { fontSize: 26, fontWeight: '900', color: '#111827' },
-  subtitle: { fontSize: 13, lineHeight: 20, color: '#6B7280' },
+  headerBlock: { gap: 4 },
+  title: { fontSize: 24, fontWeight: '800', color: '#111827', letterSpacing: -0.4 },
+  subtitle: { fontSize: 13, color: '#6B7280' },
 
-  channelsGrid: { gap: 10 },
-  channelsGridWide: { flexDirection: 'row' },
-  channelCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 14,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.86)',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-  },
-  channelWa: { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0' },
-  channelIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  channelTitle: { fontSize: 14, fontWeight: '800', color: '#111827' },
-  channelSub: { fontSize: 12, color: '#6B7280', marginTop: 2 },
+  channels: { ...card, paddingHorizontal: 14 },
+  channelRow: { ...row, gap: 12, minHeight: 64 },
+  divider: { borderTopWidth: 1, borderTopColor: '#EEF2F7' },
+  channelIcon: { ...center, width: 38, height: 38, borderRadius: 12, backgroundColor: '#EFF6FF' },
+  channelTitle: { fontSize: 14, fontWeight: '600', color: '#111827' },
+  channelSub: { marginTop: 1, fontSize: 12, color: '#6B7280' },
 
-  glassCard: {
-    borderRadius: 22,
-    padding: 18,
-    backgroundColor: 'rgba(255,255,255,0.86)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-    gap: 12,
-  },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  iconChipSm: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sectionTitle: { fontSize: 16, fontWeight: '800', color: '#111827' },
-  sectionSub: { fontSize: 12, color: '#6B7280', marginTop: 1 },
+  glassCard: { ...card, padding: 16, gap: 12 },
+  sectionTitle: { fontSize: 16, fontWeight: '800', color: '#111827', letterSpacing: -0.3 },
+  sectionSub: { marginTop: 2, fontSize: 12, color: '#6B7280' },
 
-  label: { fontSize: 12, fontWeight: '700', color: '#374151' },
+  label: { fontSize: 12, fontWeight: '600', color: '#374151' },
   topicsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  topicChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: '#F8FAFF',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-  },
-  topicChipActive: { backgroundColor: BLUE, borderColor: BLUE },
+  topicChip: { ...center, minHeight: 36, paddingHorizontal: 14, borderRadius: 999, backgroundColor: '#F1F5F9' },
+  topicChipActive: { backgroundColor: BLUE },
   topicText: { fontSize: 12, fontWeight: '600', color: '#374151' },
   topicTextActive: { color: '#FFFFFF' },
 
-  inputsRow: { gap: 10 },
-  inputsRowWide: { flexDirection: 'row', gap: 12 },
-  fieldGroup: { gap: 5 },
-  input: {
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    backgroundColor: '#F8FAFF',
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: '#1F2937',
-  },
-  textArea: { minHeight: 96, paddingTop: 10 },
+  inputsRow: { gap: 12 },
+  inputsRowWide: { flexDirection: 'row' },
+  fieldGroup: { gap: 6 },
+  input: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB', fontSize: 14, color: '#111827' },
+  textArea: { minHeight: 96 },
   errorText: { fontSize: 12, fontWeight: '600', color: '#DC2626' },
 
-  sendActions: { gap: 10 },
+  sendActions: { gap: 8 },
   sendActionsWide: { flexDirection: 'row' },
-  waPrimaryBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: GREEN,
-  },
+  waPrimaryBtn: { ...button, flexGrow: 1, backgroundColor: GREEN },
   btnText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
-  blueOutlineBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-  blueOutlineText: { fontSize: 14, fontWeight: '700', color: BLUE_DARK },
+  blueOutlineBtn: { ...button, flexGrow: 1, backgroundColor: '#EFF6FF' },
+  blueOutlineText: { fontSize: 14, fontWeight: '700', color: BLUE },
 
-  infoSplit: { gap: 16 },
-  infoSplitWide: { flexDirection: 'row', gap: 16 },
-  addrMain: { fontSize: 15, fontWeight: '800', color: '#111827' },
-  addrSub: { fontSize: 13, lineHeight: 20, color: '#4B5563' },
-  mapsBtn: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-  mapsBtnText: { fontSize: 12, fontWeight: '700', color: BLUE_DARK },
+  infoSplit: { gap: 12 },
+  infoSplitWide: { flexDirection: 'row' },
+  addrMain: { fontSize: 14, fontWeight: '600', color: '#111827' },
+  addrSub: { marginTop: -8, fontSize: 13, lineHeight: 20, color: '#6B7280' },
+  mapsBtn: { ...button, minHeight: 40, alignSelf: 'flex-start', backgroundColor: '#EFF6FF' },
+  mapsBtnText: { fontSize: 13, fontWeight: '700', color: BLUE },
 
-  hoursTop: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  statusBadgeOpen: { backgroundColor: '#F0FDF4', borderColor: '#BBF7D0' },
-  statusBadgeClosed: { backgroundColor: '#FEF2F2', borderColor: '#FECACA' },
-  statusDot: { width: 6, height: 6, borderRadius: 3 },
+  hoursTop: { ...row, justifyContent: 'space-between', gap: 8 },
+  hoursTitle: { ...row, gap: 8 },
+  statusBadge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999 },
+  statusBadgeOpen: { backgroundColor: '#F0FDF4' },
+  statusBadgeClosed: { backgroundColor: '#FEF2F2' },
   statusBadgeText: { fontSize: 11, fontWeight: '700' },
+  hoursRow: { flexDirection: 'row', justifyContent: 'space-between', padding: 10, borderRadius: 10 },
+  today: { backgroundColor: '#EFF6FF' },
+  hoursDayLabel: { fontSize: 13, color: '#4B5563' },
+  hoursTimeVal: { fontSize: 13, fontWeight: '700', color: '#111827' },
+  hoursClosedVal: { fontSize: 13, fontWeight: '700', color: '#B91C1C' },
 
-  daysGrid: { flexDirection: 'row', gap: 6 },
-  dayItem: { flex: 1, alignItems: 'center', gap: 4 },
-  dayName: { fontSize: 10, fontWeight: '700' },
-  dayPill: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-  },
-  dayPillOpen: { backgroundColor: '#EFF6FF', borderColor: '#DBEAFE' },
-  dayPillClosed: { backgroundColor: '#F3F4F6', borderColor: '#E5E7EB' },
-  dayPillToday: { backgroundColor: BLUE, borderColor: BLUE_DARK },
-  dayPillText: { fontSize: 11, fontWeight: '800' },
-
-  hoursTable: {
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: '#F8FAFF',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    gap: 6,
-  },
-  hoursRow: { flexDirection: 'row', justifyContent: 'space-between' },
-  hoursDayLabel: { fontSize: 12, color: '#6B7280' },
-  hoursTimeVal: { fontSize: 12, fontWeight: '700', color: '#111827' },
-  hoursClosedVal: { fontSize: 12, fontWeight: '700', color: '#DC2626' },
-
-  shortcutsRow: { flexDirection: 'row', gap: 10 },
-  shortcutCard: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.85)',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-  },
-  shortcutText: { fontSize: 13, fontWeight: '700', color: BLUE_DARK },
+  shortcutsRow: { flexDirection: 'row', gap: 8 },
+  shortcutCard: { ...card, ...row, justifyContent: 'center', flex: 1, gap: 8, minHeight: 48 },
+  shortcutText: { fontSize: 13, fontWeight: '600', color: '#374151' },
 });

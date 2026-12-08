@@ -1,4 +1,4 @@
-// src/screens/OrderDetailScreen.jsx  (port of web OrderDetail.jsx)
+// src/screens/OrderDetailScreen.jsx  (restyled to the Skool Box mobile UI style guide)
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
@@ -17,11 +17,13 @@ import {
   AlertCircle,
   ArrowLeft,
   Ban,
+  Check,
   CheckCircle,
   Clock,
   CreditCard,
   FileDown,
   MapPin,
+  MessageCircle,
   Package,
   Phone,
   ShoppingBag,
@@ -37,25 +39,48 @@ import Footer from '@/components/Footer';
 import Pulse from '@/components/Pulse';
 import Reveal from '@/components/Reveal';
 
-const BLUE = '#2563EB';
-const BLUE_DARK = '#1D4ED8';
+// Design tokens from the style guide. Move to src/utils/styles.js and import
+// from there once the rest of the screens are migrated.
+const C = {
+  primary: '#2563EB',
+  primarySoft: '#EFF6FF',
+  text: '#111827',
+  textStrong: '#1F2937',
+  textSecondary: '#374151',
+  muted: '#6B7280',
+  faint: '#9CA3AF',
+  background: '#F8FAFC',
+  surface: '#FFFFFF',
+  fill: '#F1F5F9',
+  border: '#EEF2F7',
+  success: '#15803D',
+  successSoft: '#F0FDF4',
+  danger: '#B91C1C',
+  dangerSoft: '#FEF2F2',
+  error: '#DC2626',
+  scrim: 'rgba(15,23,42,0.55)',
+};
+
 const STATUS_STEPS = ['placed', 'processing', 'shipped', 'delivered'];
 
+// Blue marks progress, green marks done, red marks a problem, everything else is neutral.
 const STATUS_STYLES = {
-  placed: { bg: '#DBEAFE', text: '#1D4ED8', Icon: Clock, label: 'Placed' },
-  processing: { bg: '#FEF9C3', text: '#A16207', Icon: AlertCircle, label: 'Processing' },
-  shipped: { bg: '#F3E8FF', text: '#7E22CE', Icon: Truck, label: 'Shipped' },
-  delivered: { bg: '#DCFCE7', text: '#15803D', Icon: CheckCircle, label: 'Delivered' },
-  cancelled: { bg: '#FEE2E2', text: '#B91C1C', Icon: XCircle, label: 'Cancelled' },
+  placed: { bg: C.fill, text: C.textSecondary, Icon: Clock, label: 'Placed' },
+  processing: { bg: C.primarySoft, text: C.primary, Icon: Package, label: 'Processing' },
+  shipped: { bg: C.primarySoft, text: C.primary, Icon: Truck, label: 'Shipped' },
+  delivered: { bg: C.successSoft, text: C.success, Icon: CheckCircle, label: 'Delivered' },
+  cancelled: { bg: C.dangerSoft, text: C.danger, Icon: XCircle, label: 'Cancelled' },
 };
 
 const PAYMENT_STATUS_STYLES = {
-  pending: { bg: '#FEF9C3', text: '#A16207' },
-  paid: { bg: '#DCFCE7', text: '#15803D' },
-  failed: { bg: '#FEE2E2', text: '#B91C1C' },
-  refund_initiated: { bg: '#FFEDD5', text: '#C2410C' },
-  refund_completed: { bg: '#CCFBF1', text: '#0F766E' },
+  pending: { bg: C.fill, text: C.textSecondary },
+  paid: { bg: C.successSoft, text: C.success },
+  failed: { bg: C.dangerSoft, text: C.danger },
+  refund_initiated: { bg: C.primarySoft, text: C.primary },
+  refund_completed: { bg: C.successSoft, text: C.success },
 };
+
+const prettyStatus = s => String(s || '').replace(/_/g, ' ');
 
 const formatDate = dateStr => {
   try {
@@ -69,12 +94,31 @@ const formatDate = dateStr => {
   }
 };
 
+const Feedback = ({ tone, message }) => {
+  if (!message) return null;
+  const ok = tone === 'success';
+  return (
+    <View
+      style={[styles.feedback, { backgroundColor: ok ? C.successSoft : C.dangerSoft }]}
+      accessibilityRole="alert"
+    >
+      {ok ? (
+        <CheckCircle size={16} color={C.success} strokeWidth={1.9} />
+      ) : (
+        <AlertCircle size={16} color={C.error} strokeWidth={1.9} />
+      )}
+      <Text style={[styles.feedbackText, { color: ok ? C.success : C.error }]}>{message}</Text>
+    </View>
+  );
+};
+
 const ConfirmDialog = ({
   visible,
   icon,
   title,
   message,
   confirmLabel,
+  cancelLabel = 'Go back',
   onConfirm,
   onCancel,
   loading,
@@ -90,35 +134,33 @@ const ConfirmDialog = ({
     >
       <View style={[styles.modalBackdrop, { paddingBottom: Math.max(insets.bottom, 16) }]}>
         <View style={styles.modalCard}>
-          <View style={styles.modalHeader}>
-            <View style={styles.iconChipLg}>{icon}</View>
-            <View style={styles.flex1}>
-              <Text style={styles.modalTitle}>{title}</Text>
-              <Text style={styles.modalMsg}>{message}</Text>
-            </View>
-          </View>
+          <View style={styles.modalIcon}>{icon}</View>
+          <Text style={styles.modalTitle}>{title}</Text>
+          <Text style={styles.modalMsg}>{message}</Text>
           <View style={styles.modalActions}>
             <Pressable
               onPress={onCancel}
               disabled={loading}
+              accessibilityRole="button"
               style={({ pressed }) => [
                 styles.modalCancelBtn,
-                loading && styles.disabled,
+                loading && styles.dim,
                 pressed && styles.pressed,
               ]}
             >
-              <Text style={styles.modalCancelText}>Cancel</Text>
+              <Text style={styles.modalCancelText}>{cancelLabel}</Text>
             </Pressable>
             <Pressable
               onPress={onConfirm}
               disabled={loading}
+              accessibilityRole="button"
               style={({ pressed }) => [
                 styles.modalConfirmBtn,
-                loading && styles.disabled,
+                loading && styles.dim,
                 pressed && styles.pressed,
               ]}
             >
-              {loading && <ActivityIndicator size="small" color="#fff" />}
+              {loading && <ActivityIndicator size="small" color={C.surface} />}
               <Text style={styles.modalConfirmText}>{confirmLabel}</Text>
             </Pressable>
           </View>
@@ -127,6 +169,15 @@ const ConfirmDialog = ({
     </Modal>
   );
 };
+
+const SectionHeader = ({ icon: Icon, title }) => (
+  <View style={styles.sectionHeader}>
+    <View style={styles.iconBoxSm}>
+      <Icon size={15} color={C.primary} strokeWidth={1.9} />
+    </View>
+    <Text style={styles.sectionTitle}>{title}</Text>
+  </View>
+);
 
 export default function OrderDetailScreen() {
   const { id } = useRoute().params;
@@ -158,7 +209,7 @@ export default function OrderDetailScreen() {
       const res = await API.get(`/api/v1/orders/${id}`);
       setOrder(res.data.data);
     } catch (err) {
-      setError(getErrorMessage(err, 'Failed to load order'));
+      setError(getErrorMessage(err, "Couldn't load this order."));
     } finally {
       setLoading(false);
     }
@@ -180,9 +231,9 @@ export default function OrderDetailScreen() {
     try {
       const res = await API.patch(`/api/v1/orders/${id}/cancel`);
       setOrder(res.data.data);
-      setCancelSuccess('Order cancelled successfully.');
+      setCancelSuccess('Order cancelled.');
     } catch (err) {
-      setCancelError(getErrorMessage(err, 'Failed to cancel order.'));
+      setCancelError(getErrorMessage(err, "Couldn't cancel this order."));
     } finally {
       setCancelling(false);
     }
@@ -195,7 +246,7 @@ export default function OrderDetailScreen() {
       await API.delete(`/api/v1/orders/${id}`);
       navigation.navigate('Profile', { orderDeleted: true });
     } catch (err) {
-      setDeleteError(getErrorMessage(err, 'Failed to delete order.'));
+      setDeleteError(getErrorMessage(err, "Couldn't delete this order."));
       setShowConfirmDelete(false);
       setDeleting(false);
     }
@@ -210,7 +261,7 @@ export default function OrderDetailScreen() {
       });
       const { razorpayOrderId, amount, currency, key } = res.data.data || {};
       if (!razorpayOrderId || !key) {
-        setPaymentError('Could not start payment session. Try again.');
+        setPaymentError("Couldn't start the payment session. Try again.");
         return;
       }
 
@@ -226,7 +277,7 @@ export default function OrderDetailScreen() {
           email: user?.email || '',
           name: user?.username || '',
         },
-        theme: { color: BLUE },
+        theme: { color: C.primary },
       };
 
       let paymentResponse;
@@ -238,9 +289,9 @@ export default function OrderDetailScreen() {
             razorpay_order_id: razorpayOrderId,
           });
           if (failRes.data?.data) setOrder(failRes.data.data);
-          setPaymentError('Payment cancelled. Order has been cancelled.');
+          setPaymentError('Payment cancelled. Your order has been cancelled.');
         } catch {
-          setPaymentError('Something went wrong. Please contact support.');
+          setPaymentError('Something went wrong. Contact support.');
         }
         return;
       }
@@ -253,10 +304,10 @@ export default function OrderDetailScreen() {
         });
         setOrder(verifyRes.data.data);
       } catch {
-        setPaymentError('Payment verification failed. Contact support.');
+        setPaymentError("Couldn't verify your payment. Contact support.");
       }
     } catch (err) {
-      setPaymentError(getErrorMessage(err, 'Failed to initiate payment'));
+      setPaymentError(getErrorMessage(err, "Couldn't start the payment."));
     } finally {
       setPaymentLoading(false);
     }
@@ -268,7 +319,7 @@ export default function OrderDetailScreen() {
     try {
       await generateInvoice(order);
     } catch (err) {
-      Alert.alert('Invoice Error', getErrorMessage(err, 'Failed to generate invoice PDF.'));
+      Alert.alert('Invoice error', getErrorMessage(err, "Couldn't generate the invoice PDF."));
     } finally {
       setInvoiceLoading(false);
     }
@@ -276,8 +327,7 @@ export default function OrderDetailScreen() {
 
   const currentStepIndex = STATUS_STEPS.indexOf(order?.orderStatus);
   const isCancelled = order?.orderStatus === 'cancelled';
-  const canCancel =
-    order?.orderStatus === 'placed' || order?.orderStatus === 'processing';
+  const canCancel = order?.orderStatus === 'placed' || order?.orderStatus === 'processing';
   const canPay =
     order?.paymentMethod === 'online' &&
     order?.paymentStatus === 'pending' &&
@@ -287,30 +337,38 @@ export default function OrderDetailScreen() {
     ['delivered', 'cancelled'].includes(order.orderStatus) &&
     order.paymentStatus !== 'refund_initiated';
 
+  /* ---------- Loading ---------- */
   if (loading) {
     return (
       <View style={styles.page}>
         <View style={styles.scrollContent}>
-          <Pulse style={{ height: 32, width: 130, borderRadius: 10 }} />
+          <View style={styles.topRow}>
+            <Pulse style={{ height: 40, width: 40, borderRadius: 12 }} />
+            <Pulse style={{ height: 28, width: 140, borderRadius: 10 }} />
+          </View>
           <Pulse style={{ height: 100, borderRadius: 20 }} />
-          <Pulse style={{ height: 140, borderRadius: 20 }} />
-          <Pulse style={{ height: 180, borderRadius: 20 }} />
+          <Pulse style={{ height: 110, borderRadius: 20 }} />
+          <Pulse style={{ height: 200, borderRadius: 20 }} />
         </View>
       </View>
     );
   }
 
+  /* ---------- Error ---------- */
   if (error || !order) {
     return (
       <View style={[styles.page, styles.centerBox]}>
         <View style={styles.emptyCard}>
-          <AlertCircle size={40} color="#F87171" />
-          <Text style={styles.errorStateText}>{error || 'Order not found'}</Text>
+          <View style={[styles.iconBoxLg, { backgroundColor: C.dangerSoft }]}>
+            <AlertCircle size={22} color={C.error} strokeWidth={1.9} />
+          </View>
+          <Text style={styles.emptyTitle}>{error || 'Order not found'}</Text>
           <Pressable
             onPress={() => navigation.navigate('Profile')}
+            accessibilityRole="button"
             style={({ pressed }) => [styles.primaryBtn, pressed && styles.pressed]}
           >
-            <Text style={styles.primaryBtnText}>Back to Profile</Text>
+            <Text style={styles.primaryBtnText}>Back to profile</Text>
           </Pressable>
         </View>
       </View>
@@ -320,270 +378,210 @@ export default function OrderDetailScreen() {
   const status = STATUS_STYLES[order.orderStatus] || STATUS_STYLES.placed;
   const StatusIcon = status.Icon;
   const payStyle = PAYMENT_STATUS_STYLES[order.paymentStatus] || {
-    bg: '#F3F4F6',
-    text: '#4B5563',
+    bg: C.fill,
+    text: C.textSecondary,
   };
+  const orderLabel = order.orderNumber || order._id.slice(-6).toUpperCase();
+  const progressPct =
+    currentStepIndex >= 0 ? (currentStepIndex / (STATUS_STEPS.length - 1)) * 100 : 0;
 
   return (
     <View style={styles.page}>
-      <View style={[styles.blob, styles.blob1]} pointerEvents="none" />
-      <View style={[styles.blob, styles.blob2]} pointerEvents="none" />
-
       <ScrollView
         ref={scrollRef}
         contentContainerStyle={styles.scrollOuter}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.scrollContent}>
-        <Pressable
-          onPress={() => navigation.navigate('Profile')}
-          style={styles.backLink}
-        >
-          <ArrowLeft size={16} color="#4B5563" />
-          <Text style={styles.backLinkText}>Back to Profile</Text>
-        </Pressable>
+          {/* Top bar */}
+          <View style={styles.topRow}>
+            <Pressable
+              onPress={() => navigation.navigate('Profile')}
+              accessibilityRole="button"
+              accessibilityLabel="Back to profile"
+              style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
+            >
+              <ArrowLeft size={18} color={C.textSecondary} strokeWidth={1.9} />
+            </Pressable>
+            <Text style={styles.title}>Order details</Text>
+          </View>
 
-        {/* Header */}
-        <Reveal>
-          <View style={styles.glassCard}>
-            <View style={styles.cardPad}>
-              <View style={styles.pill}>
-                <View style={styles.pillDot} />
-                <Text style={styles.pillText}>Order</Text>
-              </View>
-              <View style={styles.headerRow}>
-                <View style={styles.flex1}>
-                  <Text style={styles.orderNumber}>
-                    #{order.orderNumber || order._id.slice(-6).toUpperCase()}
-                  </Text>
-                  <Text style={styles.placedDate}>
-                    Placed on {formatDate(order.createdAt)}
-                  </Text>
-                </View>
+          {/* Summary */}
+          <Reveal>
+            <View style={styles.card}>
+              <View style={styles.summaryPad}>
+                <Text style={styles.orderNumber}>#{orderLabel}</Text>
+                <Text style={styles.placedDate}>Placed on {formatDate(order.createdAt)}</Text>
                 <View style={styles.badgeGroup}>
                   <View style={[styles.badge, { backgroundColor: status.bg }]}>
-                    <StatusIcon size={13} color={status.text} />
-                    <Text style={[styles.badgeText, { color: status.text }]}>
-                      {status.label}
-                    </Text>
+                    <StatusIcon size={12} color={status.text} strokeWidth={1.9} />
+                    <Text style={[styles.badgeText, { color: status.text }]}>{status.label}</Text>
                   </View>
                   <View style={[styles.badge, { backgroundColor: payStyle.bg }]}>
                     <Text style={[styles.badgeText, { color: payStyle.text }]}>
-                      {order.paymentStatus}
+                      {prettyStatus(order.paymentStatus)}
                     </Text>
                   </View>
                 </View>
               </View>
             </View>
-          </View>
-        </Reveal>
-
-        {/* Feedback */}
-        {!!cancelError && (
-          <View style={styles.feedbackCard}>
-            <AlertCircle size={15} color="#DC2626" />
-            <Text style={[styles.feedbackText, { color: '#DC2626' }]}>{cancelError}</Text>
-          </View>
-        )}
-        {!!cancelSuccess && (
-          <View style={styles.feedbackCard}>
-            <CheckCircle size={15} color="#15803D" />
-            <Text style={[styles.feedbackText, { color: '#15803D' }]}>{cancelSuccess}</Text>
-          </View>
-        )}
-        {!!paymentError && (
-          <View style={styles.feedbackCard}>
-            <AlertCircle size={15} color="#DC2626" />
-            <Text style={[styles.feedbackText, { color: '#DC2626' }]}>{paymentError}</Text>
-          </View>
-        )}
-        {!!deleteError && (
-          <View style={styles.feedbackCard}>
-            <AlertCircle size={15} color="#DC2626" />
-            <Text style={[styles.feedbackText, { color: '#DC2626' }]}>{deleteError}</Text>
-          </View>
-        )}
-
-        {/* Status Timeline */}
-        {!isCancelled ? (
-          <Reveal delay={60}>
-            <View style={styles.glassCard}>
-              <View style={styles.cardPad}>
-                <View style={styles.pill}>
-                  <View style={styles.pillDot} />
-                  <Text style={styles.pillText}>Progress</Text>
-                </View>
-                <View style={styles.timeline}>
-                  <View style={styles.timelineTrack} />
-                  <View
-                    style={[
-                      styles.timelineFill,
-                      {
-                        width:
-                          currentStepIndex >= 0
-                            ? `${(currentStepIndex / (STATUS_STEPS.length - 1)) * 100}%`
-                            : '0%',
-                      },
-                    ]}
-                  />
-                  {STATUS_STEPS.map((step, i) => {
-                    const isDone = i <= currentStepIndex;
-                    const isActive = i === currentStepIndex;
-                    return (
-                      <View key={step} style={styles.stepCol}>
-                        <View
-                          style={[
-                            styles.stepDot,
-                            isDone ? styles.stepDotDone : styles.stepDotIdle,
-                            isActive && styles.stepDotActive,
-                          ]}
-                        >
-                          {isDone ? (
-                            <CheckCircle size={15} color="#fff" />
-                          ) : (
-                            <View style={styles.stepInnerIdle} />
-                          )}
-                        </View>
-                        <Text
-                          style={[
-                            styles.stepLabel,
-                            { color: isDone ? BLUE_DARK : '#9CA3AF' },
-                          ]}
-                        >
-                          {step}
-                        </Text>
-                      </View>
-                    );
-                  })}
-                </View>
-              </View>
-            </View>
           </Reveal>
-        ) : (
-          <Reveal delay={60}>
-            <View style={styles.cancelledBanner}>
-              <View style={styles.iconChipRed}>
-                <XCircle size={18} color="#EF4444" />
-              </View>
-              <View>
-                <Text style={styles.cancelledTitle}>Order Cancelled</Text>
-                <Text style={styles.cancelledSub}>This order has been cancelled.</Text>
-              </View>
-            </View>
-          </Reveal>
-        )}
 
-        {/* Order Items */}
-        <Reveal delay={120}>
-          <View style={styles.glassCard}>
-            <View style={styles.sectionHeader}>
-              <View style={styles.iconChipSm}>
-                <Package size={14} color={BLUE} />
-              </View>
-              <Text style={styles.sectionTitle}>
-                Items ({order.orderItems?.length || 0})
-              </Text>
-            </View>
+          {/* Feedback */}
+          <Feedback tone="error" message={cancelError} />
+          <Feedback tone="success" message={cancelSuccess} />
+          <Feedback tone="error" message={paymentError} />
+          <Feedback tone="error" message={deleteError} />
 
-            <View style={styles.itemsWrap}>
-              {order.orderItems?.map((item, i) => {
-                const name = item.product?.name || 'Product';
-                const image = item.product?.images?.[0];
-                const prodId = item.product?._id;
-                return (
-                  <View
-                    key={i}
-                    style={[styles.orderItemRow, i > 0 && styles.rowBorder]}
-                  >
-                    <Pressable
-                      onPress={() =>
-                        prodId && navigation.navigate('ProductDetail', { id: prodId })
-                      }
-                      style={styles.itemThumb}
-                    >
-                      {image ? (
-                        <Image source={{ uri: image }} style={styles.thumbImg} resizeMode="cover" />
-                      ) : (
-                        <View style={styles.thumbFallback}>
-                          <ShoppingBag size={18} color="#93C5FD" />
-                        </View>
-                      )}
-                    </Pressable>
-
-                    <View style={styles.flex1}>
-                      <Pressable
-                        onPress={() =>
-                          prodId && navigation.navigate('ProductDetail', { id: prodId })
-                        }
-                      >
-                        <Text style={styles.itemName} numberOfLines={1}>
-                          {name}
-                        </Text>
-                      </Pressable>
-                      <View style={styles.itemMetaRow}>
-                        <View style={styles.sizeTag}>
-                          <Text style={styles.sizeTagText}>Size: {item.size}</Text>
-                        </View>
-                        <Text style={styles.qtyLabel}>× {item.quantity}</Text>
-                      </View>
-                    </View>
-
-                    <View style={styles.itemPriceCol}>
-                      <Text style={styles.itemTotal}>₹{item.price * item.quantity}</Text>
-                      <Text style={styles.itemEach}>₹{item.price} each</Text>
-                    </View>
+          {/* Progress */}
+          {!isCancelled ? (
+            <Reveal delay={60}>
+              <View style={styles.card}>
+                <SectionHeader icon={Truck} title="Order progress" />
+                <View style={styles.timelineWrap}>
+                  <View style={styles.track}>
+                    <View style={[styles.trackFill, { width: `${progressPct}%` }]} />
                   </View>
-                );
-              })}
-            </View>
-
-            <View style={styles.orderTotalBar}>
-              <Text style={styles.orderTotalLabel}>Order Total</Text>
-              <Text style={styles.orderTotalVal}>₹{order.totalAmount}</Text>
-            </View>
-          </View>
-        </Reveal>
-
-        {/* Delivery Address */}
-        <Reveal delay={160}>
-          <View style={styles.glassCard}>
-            <View style={styles.cardPad}>
-              <View style={[styles.sectionTitleRow, { marginBottom: 10 }]}>
-                <View style={styles.iconChipSm}>
-                  <MapPin size={14} color={BLUE} />
+                  <View style={styles.timelineRow}>
+                    {STATUS_STEPS.map((step, i) => {
+                      const isDone = i <= currentStepIndex;
+                      const isActive = i === currentStepIndex;
+                      return (
+                        <View key={step} style={styles.stepCol}>
+                          <View
+                            style={[
+                              styles.stepDot,
+                              isDone && styles.stepDotDone,
+                              isActive && styles.stepDotActive,
+                            ]}
+                          >
+                            {isDone ? (
+                              <Check size={14} color={C.surface} strokeWidth={2.6} />
+                            ) : (
+                              <View style={styles.stepInnerIdle} />
+                            )}
+                          </View>
+                          <Text
+                            style={[
+                              styles.stepLabel,
+                              isDone && { color: C.text },
+                              isActive && { color: C.primary },
+                            ]}
+                          >
+                            {step}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
                 </View>
-                <Text style={styles.sectionTitle}>Delivery Address</Text>
               </View>
-              <Text style={styles.addrText}>{order.deliveryAddress}</Text>
-              <Text style={styles.addrCity}>{order.city}</Text>
-              <View style={styles.addrPhoneRow}>
-                <Phone size={11} color="#9CA3AF" />
-                <Text style={styles.addrPhone}>{order.phoneNumber}</Text>
+            </Reveal>
+          ) : (
+            <Reveal delay={60}>
+              <View style={styles.cancelledBanner}>
+                <View style={styles.cancelledIcon}>
+                  <XCircle size={20} color={C.danger} strokeWidth={1.9} />
+                </View>
+                <View style={styles.flex1}>
+                  <Text style={styles.cancelledTitle}>Order cancelled</Text>
+                  <Text style={styles.cancelledSub}>This order has been cancelled.</Text>
+                </View>
+              </View>
+            </Reveal>
+          )}
+
+          {/* Items */}
+          <Reveal delay={120}>
+            <View style={styles.card}>
+              <SectionHeader icon={Package} title={`Items (${order.orderItems?.length || 0})`} />
+
+              <View style={styles.itemsWrap}>
+                {order.orderItems?.map((item, i) => {
+                  const name = item.product?.name || 'Product';
+                  const image = item.product?.images?.[0];
+                  const prodId = item.product?._id;
+                  const open = () => prodId && navigation.navigate('ProductDetail', { id: prodId });
+                  return (
+                    <View key={i} style={[styles.orderItemRow, i > 0 && styles.rowBorder]}>
+                      <Pressable
+                        onPress={open}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open ${name}`}
+                        style={styles.itemThumb}
+                      >
+                        {image ? (
+                          <Image
+                            source={{ uri: image }}
+                            style={styles.thumbImg}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <View style={styles.thumbFallback}>
+                            <ShoppingBag size={18} color={C.faint} strokeWidth={1.9} />
+                          </View>
+                        )}
+                      </Pressable>
+
+                      <View style={styles.flex1}>
+                        <Pressable onPress={open} accessibilityRole="link">
+                          <Text style={styles.itemName} numberOfLines={2}>
+                            {name}
+                          </Text>
+                        </Pressable>
+                        <View style={styles.itemMetaRow}>
+                          <View style={styles.sizeTag}>
+                            <Text style={styles.sizeTagText}>Size {item.size}</Text>
+                          </View>
+                          <Text style={styles.qtyLabel}>× {item.quantity}</Text>
+                        </View>
+                      </View>
+
+                      <View style={styles.itemPriceCol}>
+                        <Text style={styles.itemTotal}>₹{item.price * item.quantity}</Text>
+                        <Text style={styles.itemEach}>₹{item.price} each</Text>
+                      </View>
+                    </View>
+                  );
+                })}
+              </View>
+
+              <View style={styles.orderTotalBar}>
+                <Text style={styles.orderTotalLabel}>Order total</Text>
+                <Text style={styles.orderTotalVal}>₹{order.totalAmount}</Text>
               </View>
             </View>
-          </View>
-        </Reveal>
+          </Reveal>
 
-        {/* Payment Info */}
-        <Reveal delay={200}>
-          <View style={styles.glassCard}>
-            <View style={styles.cardPad}>
-              <View style={[styles.sectionTitleRow, { marginBottom: 12 }]}>
-                <View style={styles.iconChipSm}>
-                  <CreditCard size={14} color={BLUE} />
+          {/* Delivery address */}
+          <Reveal delay={160}>
+            <View style={styles.card}>
+              <SectionHeader icon={MapPin} title="Delivery address" />
+              <View style={styles.cardBody}>
+                <Text style={styles.addrText}>{order.deliveryAddress}</Text>
+                <Text style={styles.addrCity}>{order.city}</Text>
+                <View style={styles.addrPhoneRow}>
+                  <Phone size={12} color={C.faint} strokeWidth={1.9} />
+                  <Text style={styles.addrPhone}>{order.phoneNumber}</Text>
                 </View>
-                <Text style={styles.sectionTitle}>Payment Info</Text>
               </View>
-              <View style={styles.payRows}>
+            </View>
+          </Reveal>
+
+          {/* Payment info */}
+          <Reveal delay={200}>
+            <View style={styles.card}>
+              <SectionHeader icon={CreditCard} title="Payment" />
+              <View style={[styles.cardBody, styles.payRows]}>
                 <View style={styles.payRow}>
                   <Text style={styles.payLabel}>Method</Text>
                   <Text style={styles.payMethod}>{order.paymentMethod}</Text>
                 </View>
                 <View style={styles.payRow}>
                   <Text style={styles.payLabel}>Status</Text>
-                  <View style={[styles.payBadge, { backgroundColor: payStyle.bg }]}>
-                    <Text style={[styles.payBadgeText, { color: payStyle.text }]}>
-                      {order.paymentStatus}
+                  <View style={[styles.badge, { backgroundColor: payStyle.bg }]}>
+                    <Text style={[styles.badgeText, { color: payStyle.text }]}>
+                      {prettyStatus(order.paymentStatus)}
                     </Text>
                   </View>
                 </View>
@@ -604,131 +602,134 @@ export default function OrderDetailScreen() {
                   </View>
                 )}
                 <View style={[styles.payRow, styles.payTotalBorder]}>
-                  <Text style={styles.payLabel}>Total Paid</Text>
+                  <Text style={styles.payTotalLabel}>Total</Text>
                   <Text style={styles.payTotalVal}>₹{order.totalAmount}</Text>
                 </View>
               </View>
             </View>
+          </Reveal>
+
+          {/* Pay now */}
+          {canPay && (
+            <Reveal delay={240}>
+              <View style={styles.card}>
+                <View style={styles.actionCard}>
+                  <View>
+                    <Text style={styles.actionTitle}>Complete your payment</Text>
+                    <Text style={styles.actionSub}>
+                      Your order is reserved. Pay ₹{order.totalAmount} to confirm it.
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={handlePayNow}
+                    disabled={paymentLoading}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [
+                      styles.primaryBtnFull,
+                      paymentLoading && styles.dim,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    {paymentLoading ? (
+                      <ActivityIndicator size="small" color={C.surface} />
+                    ) : (
+                      <CreditCard size={16} color={C.surface} strokeWidth={1.9} />
+                    )}
+                    <Text style={styles.primaryBtnText}>
+                      {paymentLoading ? 'Opening payment…' : `Pay ₹${order.totalAmount}`}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            </Reveal>
+          )}
+
+          {/* Cancel */}
+          {canCancel && (
+            <Reveal delay={240}>
+              <View style={styles.card}>
+                <View style={styles.actionCard}>
+                  <View>
+                    <Text style={styles.actionTitle}>Need to cancel?</Text>
+                    <Text style={styles.actionSub}>
+                      You can cancel this order until it ships.
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => setShowConfirmCancel(true)}
+                    disabled={cancelling}
+                    accessibilityRole="button"
+                    style={({ pressed }) => [
+                      styles.dangerBtnFull,
+                      cancelling && styles.dim,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    {cancelling ? (
+                      <ActivityIndicator size="small" color={C.danger} />
+                    ) : (
+                      <Ban size={16} color={C.danger} strokeWidth={1.9} />
+                    )}
+                    <Text style={styles.dangerBtnText}>
+                      {cancelling ? 'Cancelling…' : 'Cancel order'}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            </Reveal>
+          )}
+
+          {/* Secondary actions */}
+          <View style={styles.footerRow}>
+            <Pressable
+              onPress={handleDownloadInvoice}
+              disabled={invoiceLoading}
+              accessibilityRole="button"
+              style={({ pressed }) => [
+                styles.secondaryBtn,
+                invoiceLoading && styles.dim,
+                pressed && styles.pressed,
+              ]}
+            >
+              {invoiceLoading ? (
+                <ActivityIndicator size="small" color={C.textSecondary} />
+              ) : (
+                <FileDown size={15} color={C.textSecondary} strokeWidth={1.9} />
+              )}
+              <Text style={styles.secondaryBtnText}>
+                {invoiceLoading ? 'Generating…' : 'Download invoice'}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => navigation.navigate('Contact')}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
+            >
+              <MessageCircle size={15} color={C.textSecondary} strokeWidth={1.9} />
+              <Text style={styles.secondaryBtnText}>Need help?</Text>
+            </Pressable>
           </View>
-        </Reveal>
-
-        {/* Pay Now card */}
-        {canPay && (
-          <Reveal delay={240}>
-            <View style={styles.glassCard}>
-              <View style={styles.actionCard}>
-                <View style={styles.flex1}>
-                  <Text style={styles.actionTitle}>Complete your payment</Text>
-                  <Text style={styles.actionSub}>
-                    Your order is reserved. Pay ₹{order.totalAmount} to confirm it.
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={handlePayNow}
-                  disabled={paymentLoading}
-                  style={({ pressed }) => [
-                    styles.primaryBtn,
-                    paymentLoading && styles.disabled,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  {paymentLoading ? (
-                    <ActivityIndicator size="small" color="#fff" />
-                  ) : (
-                    <CreditCard size={14} color="#fff" />
-                  )}
-                  <Text style={styles.primaryBtnText}>
-                    {paymentLoading ? 'Loading...' : `Pay ₹${order.totalAmount}`}
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-          </Reveal>
-        )}
-
-        {/* Cancel Order */}
-        {canCancel && (
-          <Reveal delay={240}>
-            <View style={styles.glassCard}>
-              <View style={styles.actionCard}>
-                <View style={styles.flex1}>
-                  <Text style={styles.actionTitle}>Need to cancel?</Text>
-                  <Text style={styles.actionSub}>
-                    You can cancel this order as it hasn't been shipped yet.
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={() => setShowConfirmCancel(true)}
-                  disabled={cancelling}
-                  style={({ pressed }) => [
-                    styles.dangerOutlineBtn,
-                    cancelling && styles.disabled,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  {cancelling ? (
-                    <ActivityIndicator size="small" color="#DC2626" />
-                  ) : (
-                    <Ban size={14} color="#DC2626" />
-                  )}
-                  <Text style={styles.dangerBtnText}>
-                    {cancelling ? 'Cancelling...' : 'Cancel Order'}
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-          </Reveal>
-        )}
-
-        {/* Invoice + Delete */}
-        <View style={styles.footerRow}>
-          <Pressable
-            onPress={handleDownloadInvoice}
-            disabled={invoiceLoading}
-            style={({ pressed }) => [
-              styles.invoiceBtn,
-              invoiceLoading && styles.disabled,
-              pressed && styles.pressed,
-            ]}
-          >
-            {invoiceLoading ? (
-              <ActivityIndicator size="small" color={BLUE_DARK} />
-            ) : (
-              <FileDown size={13} color={BLUE_DARK} />
-            )}
-            <Text style={styles.invoiceBtnText}>
-              {invoiceLoading ? 'Generating...' : 'Download Invoice'}
-            </Text>
-          </Pressable>
 
           {canDelete && (
             <Pressable
               onPress={() => setShowConfirmDelete(true)}
               disabled={deleting}
+              accessibilityRole="button"
               style={({ pressed }) => [
-                styles.deleteOrderBtn,
-                deleting && styles.disabled,
+                styles.dangerBtnFull,
+                deleting && styles.dim,
                 pressed && styles.pressed,
               ]}
             >
               {deleting ? (
-                <ActivityIndicator size="small" color="#DC2626" />
+                <ActivityIndicator size="small" color={C.danger} />
               ) : (
-                <Trash2 size={13} color="#DC2626" />
+                <Trash2 size={16} color={C.danger} strokeWidth={1.9} />
               )}
-              <Text style={styles.deleteOrderText}>
-                {deleting ? 'Deleting...' : 'Delete Order'}
-              </Text>
+              <Text style={styles.dangerBtnText}>{deleting ? 'Deleting…' : 'Delete order'}</Text>
             </Pressable>
           )}
-
-          <Pressable
-            onPress={() => navigation.navigate('Contact')}
-            style={({ pressed }) => [styles.invoiceBtn, pressed && styles.pressed]}
-          >
-            <Text style={styles.invoiceBtnText}>Need Help?</Text>
-          </Pressable>
-        </View>
         </View>
 
         <Footer
@@ -739,10 +740,10 @@ export default function OrderDetailScreen() {
 
       <ConfirmDialog
         visible={showConfirmCancel}
-        icon={<XCircle size={20} color="#EF4444" />}
-        title="Cancel Order?"
-        message="This action cannot be undone."
-        confirmLabel="Yes, Cancel"
+        icon={<XCircle size={22} color={C.error} strokeWidth={1.9} />}
+        title="Cancel this order?"
+        message="This can't be undone."
+        confirmLabel="Cancel order"
         onCancel={() => setShowConfirmCancel(false)}
         onConfirm={handleCancelOrder}
         loading={cancelling}
@@ -750,10 +751,10 @@ export default function OrderDetailScreen() {
 
       <ConfirmDialog
         visible={showConfirmDelete}
-        icon={<Trash2 size={20} color="#EF4444" />}
-        title="Permanently Delete Order?"
-        message="This will remove the order from your history forever. This cannot be undone."
-        confirmLabel="Yes, Delete"
+        icon={<Trash2 size={22} color={C.error} strokeWidth={1.9} />}
+        title="Delete this order?"
+        message="It will be removed from your order history for good. This can't be undone."
+        confirmLabel="Delete order"
         onCancel={() => setShowConfirmDelete(false)}
         onConfirm={handleDeleteOrder}
         loading={deleting}
@@ -764,214 +765,170 @@ export default function OrderDetailScreen() {
 
 const styles = StyleSheet.create({
   flex1: { flex: 1 },
-  page: { flex: 1, backgroundColor: '#EFF6FF' },
-  centerBox: { alignItems: 'center', justifyContent: 'center', padding: 24 },
-  blob: { position: 'absolute', borderRadius: 999 },
-  blob1: {
-    width: 300,
-    height: 300,
-    top: -110,
-    left: -100,
-    backgroundColor: 'rgba(37,99,235,0.14)',
-  },
-  blob2: {
-    width: 280,
-    height: 280,
-    bottom: -90,
-    right: -90,
-    backgroundColor: 'rgba(59,130,246,0.12)',
-  },
+  page: { flex: 1, backgroundColor: C.background },
+  centerBox: { alignItems: 'center', justifyContent: 'center', padding: 16 },
   scrollOuter: { flexGrow: 1 },
-  scrollContent: { flex: 1, padding: 16, paddingBottom: 24, gap: 14 },
+  scrollContent: { flex: 1, padding: 16, paddingBottom: 24, gap: 16 },
 
-  backLink: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start' },
-  backLinkText: { fontSize: 13, fontWeight: '700', color: '#4B5563' },
-
-  emptyCard: {
+  /* Top bar */
+  topRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  iconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: C.fill,
     alignItems: 'center',
-    gap: 14,
-    paddingHorizontal: 28,
-    paddingVertical: 36,
-    borderRadius: 24,
-    backgroundColor: 'rgba(255,255,255,0.88)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
+    justifyContent: 'center',
   },
-  errorStateText: { fontSize: 15, color: '#4B5563', textAlign: 'center' },
+  title: { fontSize: 20, fontWeight: '800', color: C.text, letterSpacing: -0.3 },
 
-  glassCard: {
+  /* Error state */
+  emptyCard: {
+    width: '100%',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 24,
+    paddingVertical: 36,
     borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.86)',
+    backgroundColor: C.surface,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.95)',
-    overflow: 'hidden',
-    shadowColor: BLUE,
-    shadowOpacity: 0.12,
-    shadowRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    elevation: 3,
+    borderColor: C.border,
   },
-  cardPad: { padding: 16 },
-  pill: {
-    alignSelf: 'flex-start',
+  emptyTitle: { fontSize: 14, fontWeight: '700', color: C.text, textAlign: 'center', marginBottom: 6 },
+  iconBoxLg: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  /* Cards */
+  card: {
+    borderRadius: 20,
+    backgroundColor: C.surface,
+    borderWidth: 1,
+    borderColor: C.border,
+    overflow: 'hidden',
+  },
+  cardBody: { padding: 16 },
+  sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.85)',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    marginBottom: 10,
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: C.border,
   },
-  pillDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: BLUE },
-  pillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.7,
-    textTransform: 'uppercase',
-    color: BLUE_DARK,
+  sectionTitle: { fontSize: 14, fontWeight: '700', color: C.text },
+  iconBoxSm: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: C.primarySoft,
   },
 
-  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' },
-  orderNumber: { fontSize: 19, fontWeight: '900', color: '#111827' },
-  placedDate: { fontSize: 12, color: '#6B7280', marginTop: 2 },
-  badgeGroup: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  /* Summary */
+  summaryPad: { padding: 16, gap: 2 },
+  orderNumber: { fontSize: 20, fontWeight: '800', color: C.text, letterSpacing: -0.3 },
+  placedDate: { fontSize: 12, color: C.muted },
+  badgeGroup: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginTop: 10 },
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: 10,
-    paddingVertical: 5,
+    paddingVertical: 4,
     borderRadius: 999,
   },
   badgeText: { fontSize: 11, fontWeight: '700', textTransform: 'capitalize' },
 
-  feedbackCard: {
+  feedback: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
+    padding: 12,
+    borderRadius: 12,
   },
-  feedbackText: { fontSize: 13, flex: 1 },
+  feedbackText: { flex: 1, fontSize: 13 },
 
-  timeline: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    position: 'relative',
-    marginTop: 6,
-  },
-  timelineTrack: {
+  /* Timeline */
+  timelineWrap: { paddingHorizontal: 12, paddingTop: 18, paddingBottom: 16 },
+  track: {
     position: 'absolute',
-    top: 15,
-    left: 16,
-    right: 16,
+    top: 32,
+    left: '12.5%',
+    right: '12.5%',
     height: 2,
-    backgroundColor: '#E5EDFB',
+    backgroundColor: C.border,
   },
-  timelineFill: {
-    position: 'absolute',
-    top: 15,
-    left: 16,
-    height: 2,
-    backgroundColor: BLUE,
-  },
-  stepCol: { alignItems: 'center', gap: 6, zIndex: 1 },
+  trackFill: { height: 2, backgroundColor: C.primary },
+  timelineRow: { flexDirection: 'row' },
+  stepCol: { flex: 1, alignItems: 'center', gap: 8 },
   stepDot: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: C.surface,
     borderWidth: 2,
+    borderColor: C.border,
   },
-  stepDotDone: { backgroundColor: BLUE, borderColor: BLUE },
-  stepDotIdle: { backgroundColor: '#fff', borderColor: '#E5EDFB' },
-  stepDotActive: { borderColor: '#93C5FD' },
+  stepDotDone: { backgroundColor: C.primary, borderColor: C.primary },
+  stepDotActive: { borderColor: '#BFDBFE' },
   stepInnerIdle: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#D1D5DB' },
-  stepLabel: { fontSize: 11, fontWeight: '700', textTransform: 'capitalize' },
+  stepLabel: { fontSize: 11, fontWeight: '600', color: C.faint, textTransform: 'capitalize' },
 
+  /* Cancelled */
   cancelledBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
     padding: 16,
     borderRadius: 20,
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
+    backgroundColor: C.dangerSoft,
   },
-  iconChipRed: {
+  cancelledIcon: {
     width: 40,
     height: 40,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(239,68,68,0.14)',
+    backgroundColor: C.surface,
   },
-  cancelledTitle: { fontSize: 14, fontWeight: '800', color: '#B91C1C' },
-  cancelledSub: { fontSize: 12, color: '#EF4444' },
+  cancelledTitle: { fontSize: 14, fontWeight: '700', color: C.danger },
+  cancelledSub: { fontSize: 12, color: C.muted, marginTop: 1 },
 
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 13,
-    borderBottomWidth: 1,
-    borderBottomColor: '#EEF2F8',
-  },
-  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  sectionTitle: { fontSize: 14, fontWeight: '800', color: '#111827' },
-  iconChipSm: {
-    width: 28,
-    height: 28,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(37,99,235,0.12)',
-  },
-  iconChipLg: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(239,68,68,0.12)',
-  },
-
+  /* Items */
   itemsWrap: { paddingHorizontal: 16 },
   orderItemRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },
-  rowBorder: { borderTopWidth: 1, borderTopColor: '#EEF2F8' },
+  rowBorder: { borderTopWidth: 1, borderTopColor: C.border },
   itemThumb: {
-    width: 52,
-    height: 52,
-    borderRadius: 12,
+    width: 56,
+    height: 56,
+    borderRadius: 14,
     overflow: 'hidden',
-    backgroundColor: '#EFF6FF',
+    backgroundColor: C.fill,
   },
   thumbImg: { width: '100%', height: '100%' },
   thumbFallback: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  itemName: { fontSize: 14, fontWeight: '700', color: '#1F2937' },
+  itemName: { fontSize: 13, fontWeight: '600', color: C.textStrong, lineHeight: 18 },
   itemMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4 },
   sizeTag: {
     paddingHorizontal: 8,
     paddingVertical: 2,
-    borderRadius: 8,
-    backgroundColor: '#EFF6FF',
+    borderRadius: 999,
+    backgroundColor: C.fill,
   },
-  sizeTagText: { fontSize: 11, fontWeight: '700', color: BLUE_DARK },
-  qtyLabel: { fontSize: 12, color: '#9CA3AF' },
+  sizeTagText: { fontSize: 11, fontWeight: '600', color: C.textSecondary },
+  qtyLabel: { fontSize: 12, color: C.faint },
   itemPriceCol: { alignItems: 'flex-end' },
-  itemTotal: { fontSize: 14, fontWeight: '900', color: '#111827' },
-  itemEach: { fontSize: 11, color: '#9CA3AF' },
+  itemTotal: { fontSize: 14, fontWeight: '700', color: C.text },
+  itemEach: { fontSize: 11, color: C.faint, marginTop: 1 },
 
   orderTotalBar: {
     flexDirection: 'row',
@@ -979,127 +936,133 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: 16,
     paddingVertical: 14,
-    backgroundColor: '#F8FAFF',
+    backgroundColor: C.background,
     borderTopWidth: 1,
-    borderTopColor: '#EEF2F8',
+    borderTopColor: C.border,
   },
-  orderTotalLabel: { fontSize: 14, fontWeight: '700', color: '#374151' },
-  orderTotalVal: { fontSize: 18, fontWeight: '900', color: BLUE_DARK },
+  orderTotalLabel: { fontSize: 14, fontWeight: '700', color: C.textSecondary },
+  orderTotalVal: { fontSize: 17, fontWeight: '800', color: C.text, letterSpacing: -0.3 },
 
-  addrText: { fontSize: 14, fontWeight: '600', color: '#1F2937', lineHeight: 20 },
-  addrCity: { fontSize: 12, color: '#6B7280', marginTop: 2 },
-  addrPhoneRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6 },
-  addrPhone: { fontSize: 12, color: '#9CA3AF' },
+  /* Address */
+  addrText: { fontSize: 14, fontWeight: '500', color: C.textStrong, lineHeight: 20 },
+  addrCity: { fontSize: 13, color: C.muted, marginTop: 2 },
+  addrPhoneRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
+  addrPhone: { fontSize: 13, color: C.muted },
 
-  payRows: { gap: 8 },
+  /* Payment */
+  payRows: { gap: 10 },
   payRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
-  payLabel: { fontSize: 12, color: '#9CA3AF' },
-  payMethod: { fontSize: 12, fontWeight: '700', color: '#374151', textTransform: 'uppercase' },
-  payBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
-  payBadgeText: { fontSize: 11, fontWeight: '700' },
-  monoVal: { fontSize: 12, color: '#4B5563', maxWidth: '60%' },
-  payTotalBorder: { paddingTop: 8, borderTopWidth: 1, borderTopColor: '#EEF2F8' },
-  payTotalVal: { fontSize: 14, fontWeight: '900', color: BLUE_DARK },
+  payLabel: { fontSize: 13, color: C.muted },
+  payMethod: { fontSize: 13, fontWeight: '600', color: C.textSecondary, textTransform: 'capitalize' },
+  monoVal: { fontSize: 12, color: C.textSecondary, maxWidth: '60%' },
+  payTotalBorder: { paddingTop: 12, borderTopWidth: 1, borderTopColor: C.border },
+  payTotalLabel: { fontSize: 14, fontWeight: '700', color: C.textSecondary },
+  payTotalVal: { fontSize: 17, fontWeight: '800', color: C.text, letterSpacing: -0.3 },
 
-  actionCard: { padding: 16, gap: 12 },
-  actionTitle: { fontSize: 14, fontWeight: '700', color: '#1F2937' },
-  actionSub: { fontSize: 12, color: '#6B7280', marginTop: 2 },
+  /* Actions */
+  actionCard: { padding: 16, gap: 14 },
+  actionTitle: { fontSize: 14, fontWeight: '700', color: C.text },
+  actionSub: { fontSize: 12, lineHeight: 17, color: C.muted, marginTop: 2 },
 
   primaryBtn: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
-    borderRadius: 12,
-    backgroundColor: BLUE,
+    paddingHorizontal: 20,
+    borderRadius: 999,
+    backgroundColor: C.primary,
   },
-  primaryBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
-
-  dangerOutlineBtn: {
+  primaryBtnFull: {
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
+    paddingHorizontal: 20,
+    borderRadius: 999,
+    backgroundColor: C.primary,
   },
-  dangerBtnText: { color: '#DC2626', fontSize: 13, fontWeight: '700' },
+  primaryBtnText: { color: C.surface, fontSize: 14, fontWeight: '700' },
 
-  footerRow: { flexDirection: 'row', gap: 10, flexWrap: 'wrap', justifyContent: 'space-between' },
-  invoiceBtn: {
+  dangerBtnFull: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingHorizontal: 20,
+    borderRadius: 999,
+    backgroundColor: C.dangerSoft,
+  },
+  dangerBtnText: { color: C.danger, fontSize: 14, fontWeight: '700' },
+
+  footerRow: { flexDirection: 'row', gap: 10 },
+  secondaryBtn: {
     flex: 1,
+    minHeight: 44,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingVertical: 11,
     paddingHorizontal: 12,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.88)',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
+    borderRadius: 999,
+    backgroundColor: C.fill,
   },
-  invoiceBtnText: { fontSize: 12, fontWeight: '700', color: BLUE_DARK },
-  deleteOrderBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 11,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
-  },
-  deleteOrderText: { fontSize: 12, fontWeight: '700', color: '#DC2626' },
+  secondaryBtnText: { fontSize: 13, fontWeight: '700', color: C.textSecondary },
 
+  /* Modal */
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(15,23,42,0.45)',
+    backgroundColor: C.scrim,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    padding: 16,
   },
   modalCard: {
     width: '100%',
     maxWidth: 360,
     padding: 20,
     borderRadius: 20,
-    backgroundColor: '#fff',
-    gap: 16,
-  },
-  modalHeader: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  modalTitle: { fontSize: 15, fontWeight: '800', color: '#111827' },
-  modalMsg: { fontSize: 12, color: '#6B7280', marginTop: 2 },
-  modalActions: { flexDirection: 'row', gap: 10 },
-  modalCancelBtn: {
-    flex: 1,
-    paddingVertical: 11,
-    borderRadius: 12,
+    backgroundColor: C.surface,
     alignItems: 'center',
-    backgroundColor: '#F3F4F6',
-  },
-  modalCancelText: { fontSize: 13, fontWeight: '700', color: '#4B5563' },
-  modalConfirmBtn: {
-    flex: 1,
-    flexDirection: 'row',
     gap: 6,
-    paddingVertical: 11,
-    borderRadius: 12,
+  },
+  modalIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#EF4444',
+    backgroundColor: C.dangerSoft,
+    marginBottom: 6,
   },
-  modalConfirmText: { fontSize: 13, fontWeight: '700', color: '#fff' },
+  modalTitle: { fontSize: 17, fontWeight: '800', color: C.text, letterSpacing: -0.3, textAlign: 'center' },
+  modalMsg: { fontSize: 13, lineHeight: 18, color: C.muted, textAlign: 'center' },
+  modalActions: { flexDirection: 'row', gap: 10, marginTop: 14 },
+  modalCancelBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: C.fill,
+  },
+  modalCancelText: { fontSize: 14, fontWeight: '700', color: C.textSecondary },
+  modalConfirmBtn: {
+    flex: 1,
+    minHeight: 44,
+    flexDirection: 'row',
+    gap: 6,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: C.error,
+  },
+  modalConfirmText: { fontSize: 14, fontWeight: '700', color: C.surface },
 
-  pressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
-  disabled: { opacity: 0.55 },
+  /* States */
+  pressed: { opacity: 0.85, transform: [{ scale: 0.97 }] },
+  dim: { opacity: 0.5 },
 });

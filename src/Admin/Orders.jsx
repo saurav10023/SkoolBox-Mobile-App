@@ -1,5 +1,5 @@
 // src/admin/Orders.jsx
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -14,12 +14,12 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  AlertCircle,
   CalendarDays,
   CheckCircle,
   ChevronDown,
   Clock,
   Filter,
-  IndianRupee,
   MapPin,
   Package,
   PackageSearch,
@@ -80,6 +80,8 @@ export default function Orders({ showToast }) {
   const [searchPage, setSearchPage] = useState(1);
   const [searchTotalPages, setSearchTotalPages] = useState(1);
   const [suggestOpen, setSuggestOpen] = useState(false);
+  const [loadError, setLoadError] = useState(false);
+  const searchIdRef = useRef(0);
 
   const activeFilterCount = [statusFilter, paymentFilter, startDate, endDate].filter(Boolean).length;
   const isSearchMode = searchQuery.trim().length > 0 || activeFilterCount > 0;
@@ -89,7 +91,9 @@ export default function Orders({ showToast }) {
       const res = await API.get('/api/v1/orders/admin/grouped');
       setActiveOrders(res.data.data.active || []);
       setCompletedOrders(res.data.data.completed || []);
+      setLoadError(false);
     } catch {
+      setLoadError(true);
       showToast('Failed to fetch orders', 'error');
     } finally {
       setLoading(false);
@@ -101,6 +105,7 @@ export default function Orders({ showToast }) {
   }, [fetchOrders]);
 
   const runSearch = useCallback(async () => {
+    const requestId = ++searchIdRef.current;
     try {
       const res = await API.get('/api/v1/orders/admin/search', {
         params: {
@@ -113,19 +118,22 @@ export default function Orders({ showToast }) {
           limit: 15,
         },
       });
+      if (requestId !== searchIdRef.current) return;
       setSearchResults(res.data.data.orders || []);
       setSearchTotal(res.data.data.pagination?.total ?? 0);
       setSearchTotalPages(res.data.data.pagination?.totalPages ?? 1);
     } catch {
+      if (requestId !== searchIdRef.current) return;
       showToast('Search failed', 'error');
       setSearchResults([]);
     } finally {
-      setSearching(false);
+      if (requestId === searchIdRef.current) setSearching(false);
     }
   }, [searchQuery, statusFilter, paymentFilter, startDate, endDate, searchPage, showToast]);
 
   useEffect(() => {
     if (!isSearchMode) {
+      searchIdRef.current += 1;
       setSearchResults([]);
       setSearching(false);
       setSuggestOpen(false);
@@ -213,6 +221,7 @@ export default function Orders({ showToast }) {
   };
 
   const handlePaymentStatusChange = async (orderId, paymentStatus) => {
+    setConfirmAction(null);
     setUpdatingPaymentId(orderId);
     try {
       await API.patch(`/api/v1/orders/admin/${orderId}/payment-status`, { paymentStatus });
@@ -288,16 +297,21 @@ export default function Orders({ showToast }) {
         key={order._id}
         style={[styles.orderCard, isEditing && styles.orderCardEditing]}
       >
-        <Pressable onPress={() => toggleExpanded(order._id)} style={styles.summaryRow}>
+        <Pressable
+          onPress={() => toggleExpanded(order._id)}
+          accessibilityRole="button"
+          accessibilityState={{ expanded: isExpanded }}
+          style={({ pressed }) => [styles.summaryRow, pressed && styles.pressed]}
+        >
           <View style={styles.thumbBox}>
             {thumb ? (
               <Image source={{ uri: thumb }} style={styles.thumbImg} resizeMode="cover" />
             ) : (
               <View style={styles.thumbFallback}>
                 {isManual ? (
-                  <UserCog size={17} color="#9333EA" />
+                  <UserCog size={20} color="#2563EB" />
                 ) : (
-                  <ShoppingBag size={17} color="#2563EB" />
+                  <ShoppingBag size={20} color="#2563EB" />
                 )}
               </View>
             )}
@@ -305,17 +319,18 @@ export default function Orders({ showToast }) {
 
           <View style={styles.flex1}>
             <View style={styles.summaryTitleRow}>
-              <Text style={styles.orderNum}>
+              <Text style={styles.orderNum} numberOfLines={1}>
                 #{order.orderNumber || order._id.slice(-6).toUpperCase()}
               </Text>
-              <Text style={styles.customerName} numberOfLines={1}>
-                {customerName}
-              </Text>
+              <Text style={styles.totalNum}>₹{order.totalAmount}</Text>
             </View>
+            <Text style={styles.customerName} numberOfLines={1}>
+              {customerName} · {shortDate}
+            </Text>
             <View style={styles.badgesRow}>
               <View style={[styles.pillBadge, { backgroundColor: sStyle.bg }]}>
                 <Text style={[styles.pillBadgeText, { color: sStyle.text }]}>
-                  {order.orderStatus}
+                  {label(order.orderStatus)}
                 </Text>
               </View>
               <View style={[styles.pillBadge, { backgroundColor: pStyle.bg }]}>
@@ -323,39 +338,27 @@ export default function Orders({ showToast }) {
                   {label(order.paymentStatus)}
                 </Text>
               </View>
-              <Text style={styles.shortDate}>{shortDate}</Text>
             </View>
           </View>
 
-          <View style={styles.summaryRight}>
-            <View style={styles.totalRow}>
-              <IndianRupee size={13} color="#111827" />
-              <Text style={styles.totalNum}>{order.totalAmount}</Text>
-            </View>
-            <ChevronDown
-              size={16}
-              color="#9CA3AF"
-              style={isExpanded ? { transform: [{ rotate: '180deg' }] } : undefined}
-            />
-          </View>
+          <ChevronDown
+            size={18}
+            color="#9CA3AF"
+            style={isExpanded ? { transform: [{ rotate: '180deg' }] } : undefined}
+          />
         </Pressable>
 
         {isExpanded && (
           <View style={styles.expandedBody}>
             <View style={styles.expandedMetaRow}>
-              <View
-                style={[
-                  styles.sourceBadge,
-                  { backgroundColor: isManual ? '#9333EA' : '#2563EB' },
-                ]}
-              >
+              <View style={styles.sourceBadge}>
                 {isManual ? (
-                  <UserCog size={11} color="#fff" />
+                  <UserCog size={12} color="#374151" />
                 ) : (
-                  <ShoppingBag size={11} color="#fff" />
+                  <ShoppingBag size={12} color="#374151" />
                 )}
                 <Text style={styles.sourceBadgeText}>
-                  {isManual ? 'Admin Created' : 'Customer Order'}
+                  {isManual ? 'Admin created' : 'Customer order'}
                 </Text>
               </View>
 
@@ -388,7 +391,7 @@ export default function Orders({ showToast }) {
 
             {isEditing && (
               <View style={styles.amberNotice}>
-                <Pencil size={11} color="#B45309" />
+                <Pencil size={14} color="#2563EB" />
                 <Text style={styles.amberNoticeText}>
                   Correcting status or payment moves this order between Active and Completed automatically.
                 </Text>
@@ -406,22 +409,9 @@ export default function Orders({ showToast }) {
                   {order.deliveryAddress}, {order.city}
                 </Text>
               </View>
-              <View
-                style={[
-                  styles.methodChip,
-                  {
-                    backgroundColor:
-                      order.paymentMethod === 'cod' ? '#F0FDF4' : '#EEF2FF',
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.methodChipText,
-                    { color: order.paymentMethod === 'cod' ? '#16A34A' : '#4F46E5' },
-                  ]}
-                >
-                  {order.paymentMethod === 'cod' ? 'Cash on Delivery' : 'Online Payment'}
+              <View style={styles.methodChip}>
+                <Text style={styles.methodChipText}>
+                  {order.paymentMethod === 'cod' ? 'Cash on delivery' : 'Online payment'}
                 </Text>
               </View>
               {!!order.razorpayPaymentId && (
@@ -453,20 +443,26 @@ export default function Orders({ showToast }) {
 
             {showControls && (
               <View style={styles.controlSection}>
-                <Text style={styles.controlLabel}>Update status</Text>
+                <View style={styles.payControlHeader}>
+                  <Text style={styles.controlLabel}>Move order to</Text>
+                  {updatingId === order._id && (
+                    <ActivityIndicator size="small" color="#2563EB" />
+                  )}
+                </View>
                 <View style={styles.controlRow}>
                   {ORDER_STATUSES.filter(s => s !== order.orderStatus).map(s => (
                     <Pressable
                       key={s}
                       onPress={() => handleStatusChange(order._id, s)}
                       disabled={updatingId === order._id}
-                      style={styles.statusOptionBtn}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [
+                        styles.statusOptionBtn,
+                        updatingId === order._id && styles.disabled,
+                        pressed && styles.pressed,
+                      ]}
                     >
-                      {updatingId === order._id ? (
-                        <ActivityIndicator size="small" color="#2563EB" />
-                      ) : (
-                        <Text style={styles.statusOptionText}>→ {s}</Text>
-                      )}
+                      <Text style={styles.statusOptionText}>{label(s)}</Text>
                     </Pressable>
                   ))}
                 </View>
@@ -487,8 +483,18 @@ export default function Orders({ showToast }) {
                     return (
                       <Pressable
                         key={ps}
-                        onPress={() => handlePaymentStatusChange(order._id, ps)}
-                        disabled={updatingPaymentId === order._id}
+                        onPress={() =>
+                          ps === 'failed'
+                            ? setConfirmAction({
+                                type: 'payment-failed',
+                                orderId: order._id,
+                                message: 'Mark payment as failed? This also cancels the order.',
+                              })
+                            : handlePaymentStatusChange(order._id, ps)
+                        }
+                        disabled={active || updatingPaymentId === order._id}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: active }}
                         style={[
                           styles.statusOptionBtn,
                           active && styles.statusOptionActive,
@@ -509,7 +515,7 @@ export default function Orders({ showToast }) {
               ) : (
                 <View style={[styles.pillBadge, { backgroundColor: pStyle.bg, alignSelf: 'flex-start' }]}>
                   <Text style={[styles.pillBadgeText, { color: pStyle.text }]}>
-                    {order.paymentStatus}
+                    {label(order.paymentStatus)}
                   </Text>
                 </View>
               )}
@@ -534,7 +540,7 @@ export default function Orders({ showToast }) {
                     <Package size={15} color="#DC2626" />
                   )}
                   <Text style={styles.dangerSoftText}>
-                    {updatingId === order._id ? 'Cancelling...' : 'Cancel Order'}
+                    {updatingId === order._id ? 'Cancelling...' : 'Cancel order'}
                   </Text>
                 </Pressable>
               )}
@@ -557,7 +563,7 @@ export default function Orders({ showToast }) {
                   <Trash2 size={15} color="#DC2626" />
                 )}
                 <Text style={styles.dangerSoftText}>
-                  {deletingId === order._id ? 'Deleting...' : 'Delete Order'}
+                  {deletingId === order._id ? 'Deleting...' : 'Delete order'}
                 </Text>
               </Pressable>
             )}
@@ -571,8 +577,27 @@ export default function Orders({ showToast }) {
     return (
       <View style={styles.listGap}>
         {[1, 2, 3, 4].map(i => (
-          <Pulse key={i} style={{ height: 74, borderRadius: 18 }} />
+          <Pulse key={i} style={{ height: 96, borderRadius: 22 }} />
         ))}
+      </View>
+    );
+  }
+
+  if (loadError && activeOrders.length + completedOrders.length === 0) {
+    return (
+      <View style={styles.errorBox} accessibilityRole="alert">
+        <AlertCircle size={18} color="#DC2626" />
+        <Text style={styles.errorText}>Could not load orders.</Text>
+        <Pressable
+          onPress={() => {
+            setLoading(true);
+            fetchOrders();
+          }}
+          hitSlop={14}
+          accessibilityRole="button"
+        >
+          <Text style={styles.errorText}>Retry</Text>
+        </Pressable>
       </View>
     );
   }
@@ -611,12 +636,12 @@ export default function Orders({ showToast }) {
             onFocus={() => {
               if (searchQuery.trim()) setSuggestOpen(true);
             }}
-            placeholder="Search by customer, phone, address or product..."
+            placeholder="Search name, phone or product"
             placeholderTextColor="#9CA3AF"
             style={styles.searchInput}
           />
           {!!searchQuery && (
-            <Pressable onPress={clearSearch} hitSlop={8}>
+            <Pressable onPress={clearSearch} hitSlop={14} accessibilityLabel="Clear search">
               <X size={16} color="#9CA3AF" />
             </Pressable>
           )}
@@ -624,6 +649,8 @@ export default function Orders({ showToast }) {
 
         <Pressable
           onPress={() => setShowFilters(true)}
+          accessibilityRole="button"
+          accessibilityLabel={`Filter orders, ${activeFilterCount} applied`}
           style={[
             styles.filterBtn,
             activeFilterCount > 0 && styles.filterBtnActive,
@@ -716,11 +743,11 @@ export default function Orders({ showToast }) {
         <View style={styles.listGap}>
           {searching ? (
             [1, 2, 3].map(i => (
-              <Pulse key={i} style={{ height: 74, borderRadius: 18 }} />
+              <Pulse key={i} style={{ height: 96, borderRadius: 22 }} />
             ))
           ) : searchResults.length === 0 ? (
             <View style={styles.emptyCard}>
-              <PackageSearch size={28} color="#CBD5E1" />
+              <PackageSearch size={28} color="#9CA3AF" />
               <Text style={styles.emptyText}>No orders match your search</Text>
             </View>
           ) : (
@@ -752,56 +779,27 @@ export default function Orders({ showToast }) {
       ) : (
         <>
           {/* Active / Completed toggle */}
-          <View style={styles.segTrack}>
-            <Pressable
-              onPress={() => setView('active')}
-              style={[styles.segBtn, view === 'active' && styles.segBtnActive]}
-            >
-              <Clock size={14} color={view === 'active' ? '#2563EB' : '#9CA3AF'} />
-              <Text style={[styles.segText, view === 'active' && { color: '#2563EB' }]}>
-                Active
-              </Text>
-              <View
-                style={[
-                  styles.segCount,
-                  { backgroundColor: view === 'active' ? '#DBEAFE' : '#E5E7EB' },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.segCountText,
-                    { color: view === 'active' ? '#2563EB' : '#6B7280' },
-                  ]}
+          <View style={styles.segTrack} accessibilityRole="tablist">
+            {[
+              { key: 'active', Icon: Clock, text: 'Active', count: activeOrders.length },
+              { key: 'completed', Icon: CheckCircle, text: 'Completed', count: completedOrders.length },
+            ].map(({ key, Icon, text, count }) => {
+              const active = view === key;
+              return (
+                <Pressable
+                  key={key}
+                  onPress={() => setView(key)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: active }}
+                  style={[styles.segBtn, active && styles.segBtnActive]}
                 >
-                  {activeOrders.length}
-                </Text>
-              </View>
-            </Pressable>
-
-            <Pressable
-              onPress={() => setView('completed')}
-              style={[styles.segBtn, view === 'completed' && styles.segBtnActive]}
-            >
-              <CheckCircle size={14} color={view === 'completed' ? '#16A34A' : '#9CA3AF'} />
-              <Text style={[styles.segText, view === 'completed' && { color: '#16A34A' }]}>
-                Completed
-              </Text>
-              <View
-                style={[
-                  styles.segCount,
-                  { backgroundColor: view === 'completed' ? '#DCFCE7' : '#E5E7EB' },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.segCountText,
-                    { color: view === 'completed' ? '#16A34A' : '#6B7280' },
-                  ]}
-                >
-                  {completedOrders.length}
-                </Text>
-              </View>
-            </Pressable>
+                  <Icon size={16} color={active ? '#2563EB' : '#6B7280'} />
+                  <Text style={[styles.segText, active && styles.segTextActive]}>
+                    {text} ({count})
+                  </Text>
+                </Pressable>
+              );
+            })}
           </View>
 
           {/* Source filter pills */}
@@ -811,41 +809,22 @@ export default function Orders({ showToast }) {
             contentContainerStyle={styles.sourceRow}
           >
             {[
-              { key: 'all', Icon: null, text: 'All', count: sourceCounts.all, activeBg: '#111827' },
-              { key: 'admin', Icon: UserCog, text: 'Admin', count: sourceCounts.admin, activeBg: '#9333EA' },
-              { key: 'customer', Icon: ShoppingBag, text: 'Customer', count: sourceCounts.customer, activeBg: '#2563EB' },
-            ].map(({ key, Icon, text, count, activeBg }) => {
+              { key: 'all', text: 'All', count: sourceCounts.all },
+              { key: 'admin', text: 'Admin', count: sourceCounts.admin },
+              { key: 'customer', text: 'Customer', count: sourceCounts.customer },
+            ].map(({ key, text, count }) => {
               const active = sourceFilter === key;
               return (
                 <Pressable
                   key={key}
                   onPress={() => setSourceFilter(key)}
-                  style={[
-                    styles.sourcePill,
-                    active && { backgroundColor: activeBg, borderColor: activeBg },
-                  ]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={[styles.sourcePill, active && styles.sourcePillActive]}
                 >
-                  {Icon && <Icon size={12} color={active ? '#fff' : '#4B5563'} />}
-                  <Text style={[styles.sourceText, active && { color: '#fff' }]}>{text}</Text>
-                  <View
-                    style={[
-                      styles.sourceCount,
-                      {
-                        backgroundColor: active
-                          ? 'rgba(255,255,255,0.25)'
-                          : '#EFF6FF',
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.sourceCountText,
-                        { color: active ? '#fff' : '#6B7280' },
-                      ]}
-                    >
-                      {count}
-                    </Text>
-                  </View>
+                  <Text style={[styles.sourceText, active && styles.sourceTextActive]}>
+                    {text} ({count})
+                  </Text>
                 </Pressable>
               );
             })}
@@ -854,7 +833,7 @@ export default function Orders({ showToast }) {
           {/* List */}
           {currentOrders.length === 0 ? (
             <View style={styles.emptyCard}>
-              <ShoppingBag size={28} color="#CBD5E1" />
+              <ShoppingBag size={28} color="#9CA3AF" />
               <Text style={styles.emptyText}>
                 {sourceFilter === 'all'
                   ? view === 'active'
@@ -883,16 +862,16 @@ export default function Orders({ showToast }) {
           <View style={[styles.modalSheet, { marginTop: insets.top + 16 }]}>
             <View style={styles.modalHeader}>
               <View style={styles.modalTitleRow}>
-                <Filter size={15} color="#1D4ED8" />
-                <Text style={styles.modalTitle}>Filter Orders</Text>
+                <Filter size={15} color="#2563EB" />
+                <Text style={styles.modalTitle}>Filter orders</Text>
               </View>
-              <Pressable onPress={() => setShowFilters(false)} hitSlop={8}>
+              <Pressable onPress={() => setShowFilters(false)} hitSlop={14} accessibilityLabel="Close filters">
                 <X size={18} color="#6B7280" />
               </Pressable>
             </View>
 
             <ScrollView contentContainerStyle={styles.modalBody}>
-              <Text style={styles.controlLabel}>Order Status</Text>
+              <Text style={styles.controlLabel}>Order status</Text>
               <View style={styles.controlRow}>
                 <Pressable
                   onPress={() => handleFilterChange(setStatusFilter)('')}
@@ -907,7 +886,7 @@ export default function Orders({ showToast }) {
                     All statuses
                   </Text>
                 </Pressable>
-                {[...ORDER_STATUSES, 'cancelled'].map(s => (
+                {[...new Set([...ORDER_STATUSES, 'cancelled'])].map(s => (
                   <Pressable
                     key={s}
                     onPress={() => handleFilterChange(setStatusFilter)(s)}
@@ -928,7 +907,7 @@ export default function Orders({ showToast }) {
                 ))}
               </View>
 
-              <Text style={styles.controlLabel}>Payment Status</Text>
+              <Text style={styles.controlLabel}>Payment status</Text>
               <View style={styles.controlRow}>
                 <Pressable
                   onPress={() => handleFilterChange(setPaymentFilter)('')}
@@ -1011,11 +990,12 @@ export default function Orders({ showToast }) {
         <ConfirmModal
           message={confirmAction.message}
           onCancel={() => setConfirmAction(null)}
-          onConfirm={() =>
-            confirmAction.type === 'cancel'
-              ? executeCancelOrder(confirmAction.orderId)
-              : executeDeleteOrder(confirmAction.orderId)
-          }
+          onConfirm={() => {
+            const { type, orderId } = confirmAction;
+            if (type === 'cancel') executeCancelOrder(orderId);
+            else if (type === 'delete') executeDeleteOrder(orderId);
+            else handlePaymentStatusChange(orderId, 'failed');
+          }}
         />
       )}
     </View>
@@ -1024,57 +1004,21 @@ export default function Orders({ showToast }) {
 
 const styles = StyleSheet.create({
   flex1: { flex: 1 },
+  pressed: { opacity: 0.8 },
+  errorBox: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2' },
+  errorText: { flexShrink: 1, marginRight: 'auto', fontSize: 13, fontWeight: '700', color: '#DC2626' },
   listGap: { gap: 12 },
   disabled: { opacity: 0.45 },
 
   searchRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  searchInputWrap: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-  },
+  searchInputWrap: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, minHeight: 48, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7' },
   searchInput: { flex: 1, fontSize: 14, color: '#1F2937', paddingVertical: 0 },
-  filterBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-  },
+  filterBtn: { width: 48, height: 48, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7' },
   filterBtnActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
-  filterCountBadge: {
-    position: 'absolute',
-    top: -3,
-    right: -3,
-    width: 17,
-    height: 17,
-    borderRadius: 9,
-    backgroundColor: '#F59E0B',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1.5,
-    borderColor: '#fff',
-  },
-  filterCountText: { fontSize: 10, fontWeight: '800', color: '#fff' },
+  filterCountBadge: { position: 'absolute', top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 999, backgroundColor: '#DC2626', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#FFFFFF' },
+  filterCountText: { fontSize: 10, fontWeight: '700', color: '#FFFFFF' },
 
-  dropdown: {
-    borderRadius: 18,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-    padding: 8,
-    gap: 4,
-  },
+  dropdown: { borderRadius: 22, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7', padding: 8, gap: 4 },
   dropdownLoading: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12 },
   dropdownMuted: { fontSize: 13, color: '#9CA3AF' },
   dropdownEmpty: { fontSize: 13, color: '#9CA3AF', textAlign: 'center', padding: 14 },
@@ -1091,7 +1035,7 @@ const styles = StyleSheet.create({
   suggestTitle: { fontSize: 13, fontWeight: '700', color: '#1F2937' },
   suggestSub: { fontSize: 11, color: '#9CA3AF', marginTop: 1 },
   suggestPrice: { fontSize: 13, fontWeight: '800', color: '#2563EB' },
-  seeAllBtn: { alignItems: 'center', paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#EEF2F8' },
+  seeAllBtn: { alignItems: 'center', paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#EEF2F7' },
   seeAllText: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
 
   searchInfoRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
@@ -1099,112 +1043,53 @@ const styles = StyleSheet.create({
   clearSearchRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   clearSearchText: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
 
-  segTrack: {
-    flexDirection: 'row',
-    padding: 4,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.7)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-    gap: 4,
-  },
-  segBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 10,
-    borderRadius: 12,
-  },
-  segBtnActive: { backgroundColor: '#FFFFFF' },
-  segText: { fontSize: 13, fontWeight: '700', color: '#9CA3AF' },
-  segCount: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: 999 },
-  segCountText: { fontSize: 10, fontWeight: '800' },
+  segTrack: { flexDirection: 'row', padding: 4, borderRadius: 999, backgroundColor: '#EEF2F7' },
+  segBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, borderRadius: 999 },
+  segBtnActive: { backgroundColor: '#FFFFFF', shadowColor: '#0F172A', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
+  segText: { fontSize: 12, fontWeight: '600', color: '#6B7280' },
+  segTextActive: { color: '#2563EB', fontWeight: '700' },
 
   sourceRow: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
-  sourcePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-  },
-  sourceText: { fontSize: 12, fontWeight: '700', color: '#4B5563' },
-  sourceCount: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: 999 },
-  sourceCountText: { fontSize: 10, fontWeight: '800' },
+  sourcePill: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7' },
+  sourcePillActive: { backgroundColor: '#EFF6FF', borderColor: '#2563EB' },
+  sourceText: { fontSize: 12, fontWeight: '600', color: '#374151' },
+  sourceTextActive: { color: '#2563EB', fontWeight: '700' },
 
-  orderCard: {
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-    overflow: 'hidden',
-  },
-  orderCardEditing: { borderColor: '#F59E0B', borderWidth: 1.5 },
-  summaryRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
-  thumbBox: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: '#EFF6FF',
-    overflow: 'hidden',
-  },
+  orderCard: { borderRadius: 22, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7', overflow: 'hidden' },
+  orderCardEditing: { borderColor: '#2563EB' },
+  summaryRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
+  thumbBox: { width: 64, height: 64, borderRadius: 16, backgroundColor: '#F1F5F9', overflow: 'hidden' },
   thumbImg: { width: '100%', height: '100%' },
   thumbFallback: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  summaryTitleRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
-  orderNum: { fontSize: 14, fontWeight: '900', color: '#111827' },
-  customerName: { fontSize: 12, color: '#6B7280', textTransform: 'capitalize', flex: 1 },
+  summaryTitleRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 8 },
+  orderNum: { flex: 1, fontSize: 14, fontWeight: '800', color: '#111827' },
+  customerName: { fontSize: 12, color: '#6B7280', marginTop: 2 },
   badgesRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6, flexWrap: 'wrap' },
   pillBadge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
-  pillBadgeText: { fontSize: 10, fontWeight: '700', textTransform: 'uppercase' },
-  shortDate: { fontSize: 11, color: '#9CA3AF' },
-  summaryRight: { alignItems: 'flex-end', gap: 4 },
-  totalRow: { flexDirection: 'row', alignItems: 'center' },
-  totalNum: { fontSize: 14, fontWeight: '900', color: '#111827' },
+  pillBadgeText: { fontSize: 11, fontWeight: '700' },
+  totalNum: { fontSize: 17, fontWeight: '800', color: '#111827' },
 
-  expandedBody: { padding: 14, borderTopWidth: 1, borderTopColor: '#EEF2F8', gap: 12 },
+  expandedBody: { padding: 14, borderTopWidth: 1, borderTopColor: '#EEF2F7', gap: 12 },
   expandedMetaRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
-  sourceBadge: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
-  sourceBadgeText: { fontSize: 11, fontWeight: '700', color: '#fff' },
+  sourceBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999, backgroundColor: '#F1F5F9' },
+  sourceBadgeText: { fontSize: 11, fontWeight: '700', color: '#374151' },
   expandedMetaRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   fullDate: { fontSize: 11, color: '#9CA3AF' },
-  editBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 999,
-    backgroundColor: '#F3F4F6',
-  },
-  editBtnActive: { backgroundColor: '#F59E0B' },
-  editBtnText: { fontSize: 11, fontWeight: '700', color: '#4B5563' },
+  editBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36, paddingHorizontal: 12, borderRadius: 999, backgroundColor: '#F1F5F9' },
+  editBtnActive: { backgroundColor: '#2563EB' },
+  editBtnText: { fontSize: 11, fontWeight: '700', color: '#374151' },
 
-  amberNotice: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    padding: 10,
-    borderRadius: 12,
-    backgroundColor: '#FFFBEB',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-  },
-  amberNoticeText: { flex: 1, fontSize: 11, fontWeight: '600', color: '#B45309' },
+  amberNotice: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 12, backgroundColor: '#EFF6FF' },
+  amberNoticeText: { flex: 1, fontSize: 12, fontWeight: '600', color: '#374151' },
 
   infoBlock: { gap: 6 },
   infoLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
-  infoText: { flex: 1, fontSize: 12, color: '#4B5563' },
-  methodChip: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, marginTop: 2 },
-  methodChipText: { fontSize: 11, fontWeight: '700' },
+  infoText: { flex: 1, fontSize: 12, color: '#374151' },
+  methodChip: { alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999, marginTop: 2, backgroundColor: '#F1F5F9' },
+  methodChipText: { fontSize: 11, fontWeight: '700', color: '#374151' },
   monoId: { fontSize: 11, color: '#9CA3AF' },
 
-  itemsChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#EEF2F8' },
+  itemsChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 8, borderTopWidth: 1, borderTopColor: '#EEF2F7' },
   itemChip: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1212,55 +1097,30 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
-    backgroundColor: '#F8FAFF',
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#E5EDFB',
+    borderColor: '#EEF2F7',
   },
   itemChipImgBox: { width: 20, height: 20, borderRadius: 6, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  itemChipText: { fontSize: 11, color: '#4B5563' },
+  itemChipText: { fontSize: 11, color: '#374151' },
 
-  controlSection: { paddingTop: 8, borderTopWidth: 1, borderTopColor: '#EEF2F8', gap: 8 },
+  controlSection: { paddingTop: 8, borderTopWidth: 1, borderTopColor: '#EEF2F7', gap: 8 },
   payControlHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   controlLabel: { fontSize: 12, fontWeight: '600', color: '#6B7280' },
   controlRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  statusOptionBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: '#F8FAFF',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-  },
+  statusOptionBtn: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D1D5DB' },
   statusOptionActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
-  statusOptionText: { fontSize: 12, fontWeight: '600', color: '#4B5563', textTransform: 'capitalize' },
+  statusOptionText: { fontSize: 12, fontWeight: '600', color: '#374151', textTransform: 'capitalize' },
 
-  dangerSoftBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 11,
-    borderRadius: 12,
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
-  },
+  dangerSoftBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44, borderRadius: 999, backgroundColor: '#FEF2F2' },
   dangerSoftText: { fontSize: 13, fontWeight: '700', color: '#DC2626' },
 
-  emptyCard: {
-    alignItems: 'center',
-    paddingVertical: 48,
-    gap: 8,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.88)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-  },
-  emptyText: { fontSize: 13, color: '#9CA3AF' },
+  emptyCard: { alignItems: 'center', paddingVertical: 48, gap: 8 },
+  emptyText: { fontSize: 13, color: '#6B7280' },
 
   paginationRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, paddingTop: 6 },
-  pageBtn: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 10, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E5EDFB' },
-  pageBtnText: { fontSize: 12, fontWeight: '700', color: '#4B5563' },
+  pageBtn: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 18, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7' },
+  pageBtnText: { fontSize: 12, fontWeight: '700', color: '#374151' },
   pageInfo: { fontSize: 12, color: '#6B7280' },
 
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(17,24,39,0.45)', justifyContent: 'flex-end' },
@@ -1277,26 +1137,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#EEF2F8',
+    borderBottomColor: '#EEF2F7',
   },
   modalTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   modalTitle: { fontSize: 15, fontWeight: '800', color: '#111827' },
   modalBody: { padding: 18, gap: 12 },
   dateRow: { flexDirection: 'row', gap: 10 },
-  dateInput: {
-    marginTop: 6,
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    backgroundColor: '#F8FAFF',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 13,
-    color: '#1F2937',
-  },
-  modalFooter: { flexDirection: 'row', gap: 10, padding: 16, borderTopWidth: 1, borderTopColor: '#EEF2F8' },
-  modalClearBtn: { flex: 1, paddingVertical: 12, borderRadius: 12, backgroundColor: '#F3F4F6', alignItems: 'center' },
-  modalClearText: { fontSize: 14, fontWeight: '700', color: '#4B5563' },
-  modalApplyBtn: { flex: 1, paddingVertical: 12, borderRadius: 12, backgroundColor: '#2563EB', alignItems: 'center' },
+  dateInput: { marginTop: 6, minHeight: 44, borderWidth: 1, borderColor: '#EEF2F7', backgroundColor: '#F8FAFC', borderRadius: 12, paddingHorizontal: 12, fontSize: 13, color: '#1F2937' },
+  modalFooter: { flexDirection: 'row', gap: 10, padding: 16, borderTopWidth: 1, borderTopColor: '#EEF2F7' },
+  modalClearBtn: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 999, backgroundColor: '#F1F5F9' },
+  modalClearText: { fontSize: 14, fontWeight: '700', color: '#374151' },
+  modalApplyBtn: { flex: 1, minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 999, backgroundColor: '#2563EB' },
   modalApplyText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
 });

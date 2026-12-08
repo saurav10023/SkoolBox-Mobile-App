@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import {
+  AlertCircle,
   AlertTriangle,
   ChevronDown,
   Eye,
@@ -18,7 +19,6 @@ import {
   Pencil,
   Plus,
   RefreshCw,
-  Tag,
   Trash2,
 } from 'lucide-react-native';
 import API from '@/api/axios';
@@ -62,32 +62,34 @@ const ProductRowCard = ({
 
   return (
     <View style={[styles.productCard, expanded && styles.productCardExpanded]}>
-      <Pressable onPress={onToggle} style={styles.cardSummary}>
+      <Pressable
+        onPress={onToggle}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+        style={({ pressed }) => [styles.cardSummary, pressed && styles.pressed]}
+      >
         <View style={styles.thumbBox}>
           {product.images?.[0] ? (
             <Image source={{ uri: product.images[0] }} style={styles.thumbImg} resizeMode="cover" />
           ) : (
             <View style={styles.thumbFallback}>
-              <Package size={18} color="#CBD5E1" />
+              <Package size={18} color="#9CA3AF" />
             </View>
           )}
         </View>
 
         <View style={styles.flex1}>
-          <Text style={styles.productName} numberOfLines={1}>
+          <Text style={styles.productName} numberOfLines={2}>
             {product.name}
           </Text>
           <View style={styles.metaRow}>
-            <View style={styles.priceRow}>
-              <Tag size={11} color="#2563EB" />
-              <Text style={styles.priceText}>
-                {minPrice === null
-                  ? '—'
-                  : minPrice === maxPrice
-                    ? `₹${minPrice}`
-                    : `₹${minPrice}–${maxPrice}`}
-              </Text>
-            </View>
+            <Text style={styles.priceText}>
+              {minPrice === null
+                ? '—'
+                : minPrice === maxPrice
+                  ? `₹${minPrice}`
+                  : `₹${minPrice}–${maxPrice}`}
+            </Text>
             <Text style={[styles.stockText, status.outOfStock && { color: '#EF4444' }]}>
               {status.total} in stock
             </Text>
@@ -180,42 +182,33 @@ const ProductRowCard = ({
 
           <View style={styles.actionsRow}>
             <Pressable onPress={() => onEdit(product)} style={styles.actionBtn}>
-              <Pencil size={11} color="#374151" />
+              <Pencil size={16} color="#374151" />
               <Text style={styles.actionBtnText}>Edit</Text>
             </Pressable>
             <Pressable onPress={() => onStock(product)} style={styles.actionBtn}>
-              <RefreshCw size={11} color="#374151" />
+              <RefreshCw size={16} color="#374151" />
               <Text style={styles.actionBtnText}>Stock</Text>
             </Pressable>
             <Pressable
               onPress={() => onToggleAvailability(product)}
-              style={[
-                styles.actionBtn,
-                {
-                  borderColor: product.isAvailable ? '#FED7AA' : '#BBF7D0',
-                },
-              ]}
+              accessibilityRole="button"
+              style={styles.actionBtn}
             >
               {product.isAvailable ? (
-                <EyeOff size={11} color="#EA580C" />
+                <EyeOff size={16} color="#374151" />
               ) : (
-                <Eye size={11} color="#16A34A" />
+                <Eye size={16} color="#374151" />
               )}
-              <Text
-                style={[
-                  styles.actionBtnText,
-                  { color: product.isAvailable ? '#EA580C' : '#16A34A' },
-                ]}
-              >
+              <Text style={styles.actionBtnText}>
                 {product.isAvailable ? 'Hide' : 'Show'}
               </Text>
             </Pressable>
             <Pressable
               onPress={() => onDelete(product._id)}
-              style={[styles.actionBtn, { borderColor: '#FECACA' }]}
+              style={[styles.actionBtn, styles.actionBtnDanger]}
             >
-              <Trash2 size={11} color="#EF4444" />
-              <Text style={[styles.actionBtnText, { color: '#EF4444' }]}>Delete</Text>
+              <Trash2 size={16} color="#DC2626" />
+              <Text style={[styles.actionBtnText, { color: '#DC2626' }]}>Delete</Text>
             </Pressable>
           </View>
         </View>
@@ -233,12 +226,16 @@ export default function Products({ showToast }) {
   const [confirm, setConfirm] = useState(null);
   const [expandedIds, setExpandedIds] = useState(() => new Set());
   const [openCategory, setOpenCategory] = useState(null);
+  const [loadError, setLoadError] = useState(false);
+  const [showAllAlerts, setShowAllAlerts] = useState(false);
 
   const fetchProducts = useCallback(async () => {
     try {
       const res = await API.get('/api/v1/products');
       setProducts(res.data.data || []);
+      setLoadError(false);
     } catch {
+      setLoadError(true);
       showToast('Failed to fetch products', 'error');
     } finally {
       setLoading(false);
@@ -292,12 +289,9 @@ export default function Products({ showToast }) {
   }, {});
   const categories = Object.keys(grouped).sort((a, b) => a.localeCompare(b));
 
-  useEffect(() => {
-    if (openCategory === null && categories.length > 0) {
-      const uniformCat = categories.find(c => c.toLowerCase().includes('uniform'));
-      setOpenCategory(uniformCat || categories[0]);
-    }
-  }, [categories, openCategory]);
+  const activeCategory = categories.includes(openCategory)
+    ? openCategory
+    : categories.find(c => c.toLowerCase().includes('uniform')) || categories[0];
 
   const outOfStockProducts = [];
   const lowStockProducts = [];
@@ -316,19 +310,42 @@ export default function Products({ showToast }) {
     return (
       <View style={styles.sectionGap}>
         {[1, 2, 3].map(i => (
-          <Pulse key={i} style={{ height: 76, borderRadius: 18 }} />
+          <Pulse key={i} style={{ height: 96, borderRadius: 22 }} />
         ))}
       </View>
     );
   }
 
+  if (loadError && products.length === 0) {
+    return (
+      <View style={styles.errorBox} accessibilityRole="alert">
+        <AlertCircle size={18} color="#DC2626" />
+        <Text style={styles.errorText}>Could not load products.</Text>
+        <Pressable
+          onPress={() => {
+            setLoading(true);
+            fetchProducts();
+          }}
+          hitSlop={14}
+          accessibilityRole="button"
+        >
+          <Text style={styles.errorText}>Retry</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  const alertProducts = [...outOfStockProducts, ...lowStockProducts];
+
   return (
     <View style={styles.sectionGap}>
       <View style={styles.topRow}>
-        <Text style={styles.countText}>{products.length} products</Text>
+        <Text style={styles.countText}>
+          {products.length} {products.length === 1 ? 'product' : 'products'}
+        </Text>
         <Pressable onPress={() => setShowAddModal(true)} style={styles.addBtn}>
           <Plus size={15} color="#fff" />
-          <Text style={styles.addBtnText}>Add Product</Text>
+          <Text style={styles.addBtnText}>Add product</Text>
         </Pressable>
       </View>
 
@@ -356,7 +373,7 @@ export default function Products({ showToast }) {
           </View>
 
           <View style={styles.alertsList}>
-            {[...outOfStockProducts, ...lowStockProducts].map((product, idx) => {
+            {(showAllAlerts ? alertProducts : alertProducts.slice(0, 3)).map((product, idx) => {
               const status = getStockStatus(product);
               return (
                 <Pressable
@@ -368,7 +385,7 @@ export default function Products({ showToast }) {
                     {product.images?.[0] ? (
                       <Image source={{ uri: product.images[0] }} style={styles.thumbImg} />
                     ) : (
-                      <Package size={14} color="#CBD5E1" />
+                      <Package size={14} color="#9CA3AF" />
                     )}
                   </View>
                   <Text style={styles.alertRowName} numberOfLines={1}>
@@ -392,13 +409,24 @@ export default function Products({ showToast }) {
                 </Pressable>
               );
             })}
+            {alertProducts.length > 3 && (
+              <Pressable
+                onPress={() => setShowAllAlerts(v => !v)}
+                accessibilityRole="button"
+                style={[styles.showAll, styles.alertRowBorder]}
+              >
+                <Text style={styles.showAllText}>
+                  {showAllAlerts ? 'Show less' : `Show all ${alertProducts.length}`}
+                </Text>
+              </Pressable>
+            )}
           </View>
         </View>
       )}
 
       {products.length === 0 ? (
         <View style={styles.emptyCard}>
-          <Package size={32} color="#CBD5E1" />
+          <Package size={32} color="#9CA3AF" />
           <Text style={styles.emptyText}>No products yet</Text>
         </View>
       ) : (
@@ -409,39 +437,26 @@ export default function Products({ showToast }) {
             contentContainerStyle={styles.catTabsRow}
           >
             {categories.map(category => {
-              const isActive = openCategory === category;
+              const isActive = activeCategory === category;
               return (
                 <Pressable
                   key={category}
                   onPress={() => setOpenCategory(category)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: isActive }}
                   style={[styles.catTab, isActive && styles.catTabActive]}
                 >
-                  <Text style={[styles.catTabText, isActive && { color: '#fff' }]}>
-                    {category}
+                  <Text style={[styles.catTabText, isActive && styles.catTabTextActive]}>
+                    {category.charAt(0).toUpperCase() + category.slice(1)} ({grouped[category].length})
                   </Text>
-                  <View
-                    style={[
-                      styles.catTabCount,
-                      { backgroundColor: isActive ? 'rgba(255,255,255,0.25)' : '#EFF6FF' },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.catTabCountText,
-                        { color: isActive ? '#fff' : '#6B7280' },
-                      ]}
-                    >
-                      {grouped[category].length}
-                    </Text>
-                  </View>
                 </Pressable>
               );
             })}
           </ScrollView>
 
-          {openCategory && grouped[openCategory] && (
+          {activeCategory && (
             <View style={styles.sectionGap}>
-              {grouped[openCategory].map(product => (
+              {grouped[activeCategory].map(product => (
                 <ProductRowCard
                   key={product._id}
                   product={product}
@@ -493,77 +508,36 @@ export default function Products({ showToast }) {
 }
 
 const styles = StyleSheet.create({
+  pressed: { opacity: 0.8 },
+  actionBtnDanger: { backgroundColor: '#FEF2F2' },
+  catTabTextActive: { color: '#FFFFFF' },
+  showAll: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  showAllText: { fontSize: 13, fontWeight: '700', color: '#2563EB' },
+  errorBox: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2' },
+  errorText: { flexShrink: 1, marginRight: 'auto', fontSize: 13, fontWeight: '700', color: '#DC2626' },
   flex1: { flex: 1 },
   sectionGap: { gap: 12 },
 
   topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  countText: { fontSize: 12, fontWeight: '600', color: '#9CA3AF' },
-  addBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 12,
-    backgroundColor: '#2563EB',
-  },
+  countText: { fontSize: 13, fontWeight: '600', color: '#6B7280' },
+  addBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 18, borderRadius: 999, backgroundColor: '#2563EB' },
   addBtnText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
 
   alertsWrap: { gap: 10 },
   alertsSummary: { flexDirection: 'row', gap: 10 },
-  alertAmberCard: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    borderRadius: 16,
-    backgroundColor: '#FFFBEB',
-    borderWidth: 1,
-    borderColor: '#FDE68A',
-  },
-  alertAmberChip: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: 'rgba(252,211,77,0.4)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  alertAmberNum: { fontSize: 18, fontWeight: '900', color: '#B45309' },
+  alertAmberCard: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 22, backgroundColor: '#FFFBEB' },
+  alertAmberChip: { width: 40, height: 40, borderRadius: 999, backgroundColor: '#FEF3C7', alignItems: 'center', justifyContent: 'center' },
+  alertAmberNum: { fontSize: 18, fontWeight: '800', color: '#B45309' },
   alertAmberLabel: { fontSize: 11, fontWeight: '600', color: '#D97706' },
 
-  alertRedCard: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    borderRadius: 16,
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
-  },
-  alertRedChip: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: 'rgba(252,165,165,0.45)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  alertRedNum: { fontSize: 18, fontWeight: '900', color: '#B91C1C' },
+  alertRedCard: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 22, backgroundColor: '#FEF2F2' },
+  alertRedChip: { width: 40, height: 40, borderRadius: 999, backgroundColor: '#FEE2E2', alignItems: 'center', justifyContent: 'center' },
+  alertRedNum: { fontSize: 18, fontWeight: '800', color: '#B91C1C' },
   alertRedLabel: { fontSize: 11, fontWeight: '600', color: '#DC2626' },
 
-  alertsList: {
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-    overflow: 'hidden',
-  },
+  alertsList: { borderRadius: 22, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7', overflow: 'hidden' },
   alertListRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
-  alertRowBorder: { borderTopWidth: 1, borderTopColor: '#EEF2F8' },
+  alertRowBorder: { borderTopWidth: 1, borderTopColor: '#EEF2F7' },
   alertRowThumb: {
     width: 32,
     height: 32,
@@ -576,45 +550,20 @@ const styles = StyleSheet.create({
   alertRowName: { flex: 1, fontSize: 13, fontWeight: '600', color: '#374151' },
 
   catTabsRow: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
-  catTab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.88)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-  },
+  catTab: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7' },
   catTabActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
-  catTabText: { fontSize: 12, fontWeight: '800', color: '#6B7280', textTransform: 'uppercase' },
-  catTabCount: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: 999 },
-  catTabCountText: { fontSize: 10, fontWeight: '700' },
+  catTabText: { fontSize: 12, fontWeight: '700', color: '#374151' },
 
-  productCard: {
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-    overflow: 'hidden',
-  },
-  productCardExpanded: { borderColor: '#BFDBFE' },
-  cardSummary: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14 },
-  thumbBox: {
-    width: 48,
-    height: 48,
-    borderRadius: 12,
-    backgroundColor: '#EFF6FF',
-    overflow: 'hidden',
-  },
+  productCard: { borderRadius: 22, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7', overflow: 'hidden' },
+  productCardExpanded: { borderColor: '#2563EB' },
+  cardSummary: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
+  thumbBox: { width: 72, height: 72, borderRadius: 16, backgroundColor: '#F1F5F9', overflow: 'hidden' },
   thumbImg: { width: '100%', height: '100%' },
   thumbFallback: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  productName: { fontSize: 15, fontWeight: '800', color: '#111827' },
+  productName: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: '#1F2937' },
   metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' },
-  priceRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  priceText: { fontSize: 12, fontWeight: '800', color: '#2563EB' },
-  stockText: { fontSize: 12, fontWeight: '600', color: '#9CA3AF' },
+  priceText: { fontSize: 17, fontWeight: '800', color: '#111827', width: '100%' },
+  stockText: { fontSize: 12, fontWeight: '600', color: '#6B7280' },
   statusBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -623,44 +572,26 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: 999,
   },
-  statusBadgeText: { fontSize: 10, fontWeight: '700' },
+  statusBadgeText: { fontSize: 11, fontWeight: '700' },
 
-  expandedBody: { padding: 14, borderTopWidth: 1, borderTopColor: '#EEF2F8', gap: 12 },
+  expandedBody: { padding: 14, borderTopWidth: 1, borderTopColor: '#EEF2F7', gap: 12 },
   imgsStrip: { gap: 8 },
-  expandedImg: { width: 64, height: 64, borderRadius: 12 },
+  expandedImg: { width: 76, height: 76, borderRadius: 16 },
   catDescBlock: { gap: 6 },
   catPill: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: '#EFF6FF' },
-  catPillText: { fontSize: 11, fontWeight: '700', color: '#1D4ED8', textTransform: 'uppercase' },
+  catPillText: { fontSize: 11, fontWeight: '700', color: '#2563EB', textTransform: 'capitalize' },
   descText: { fontSize: 13, color: '#6B7280', lineHeight: 19 },
 
-  sizeTable: { borderRadius: 12, backgroundColor: '#F8FAFF', borderWidth: 1, borderColor: '#E5EDFB', overflow: 'hidden' },
+  sizeTable: { borderRadius: 16, backgroundColor: '#F8FAFC', overflow: 'hidden' },
   sizeTableHeader: { flexDirection: 'row', paddingHorizontal: 12, paddingVertical: 8, backgroundColor: '#EFF6FF' },
   tableColHead: { fontSize: 11, fontWeight: '700', color: '#6B7280', textTransform: 'uppercase' },
-  sizeTableRow: { flexDirection: 'row', paddingHorizontal: 12, paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#EEF2F8' },
-  tableCell: { fontSize: 13, color: '#4B5563' },
+  sizeTableRow: { flexDirection: 'row', paddingHorizontal: 12, paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#EEF2F7' },
+  tableCell: { fontSize: 13, color: '#374151' },
 
   actionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  actionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 9,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-  },
+  actionBtn: { flexGrow: 1, flexBasis: '45%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44, borderRadius: 999, backgroundColor: '#F1F5F9' },
   actionBtnText: { fontSize: 12, fontWeight: '600', color: '#374151' },
 
-  emptyCard: {
-    alignItems: 'center',
-    paddingVertical: 48,
-    gap: 8,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.88)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-  },
+  emptyCard: { alignItems: 'center', paddingVertical: 48, gap: 8 },
   emptyText: { fontSize: 13, color: '#9CA3AF' },
 });

@@ -16,7 +16,6 @@ import {
   ChevronLeft,
   ChevronRight,
   CreditCard,
-  Hash,
   Mail,
   MapPin,
   PackageOpen,
@@ -31,7 +30,7 @@ import API, { getErrorMessage } from '@/api/axios';
 import Pulse from '@/components/Pulse';
 
 const STATUS_STYLES = {
-  placed: { bg: '#DBEAFE', text: '#1D4ED8' },
+  placed: { bg: '#EFF6FF', text: '#2563EB' },
   processing: { bg: '#FEF3C7', text: '#B45309' },
   shipped: { bg: '#E0E7FF', text: '#4338CA' },
   delivered: { bg: '#DCFCE7', text: '#15803D' },
@@ -123,7 +122,7 @@ export default function UserOrdersModal({ user, onClose }) {
               )}
               <View style={styles.flex1}>
                 <Text style={styles.title} numberOfLines={1}>
-                  {user.username}'s Orders
+                  {user.username}'s orders
                 </Text>
                 <Text style={styles.subtitle}>
                   {pagination
@@ -132,7 +131,7 @@ export default function UserOrdersModal({ user, onClose }) {
                 </Text>
               </View>
             </View>
-            <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
+            <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={4} accessibilityLabel="Close">
               <X size={18} color="#4B5563" />
             </Pressable>
           </View>
@@ -154,15 +153,15 @@ export default function UserOrdersModal({ user, onClose }) {
               </View>
             ) : error ? (
               <View style={styles.centerBox}>
-                <AlertCircle size={26} color="#FCA5A5" />
+                <AlertCircle size={26} color="#DC2626" />
                 <Text style={styles.errorText}>{error}</Text>
-                <Pressable onPress={() => fetchOrders(page)}>
+                <Pressable onPress={() => fetchOrders(page)} hitSlop={14} accessibilityRole="button">
                   <Text style={styles.retryLink}>Try again</Text>
                 </Pressable>
               </View>
             ) : orders.length === 0 ? (
               <View style={styles.centerBox}>
-                <PackageOpen size={30} color="#CBD5E1" />
+                <PackageOpen size={30} color="#9CA3AF" />
                 <Text style={styles.emptyText}>No orders placed yet</Text>
               </View>
             ) : (
@@ -182,12 +181,13 @@ export default function UserOrdersModal({ user, onClose }) {
                     <View key={order._id} style={styles.orderCard}>
                       <Pressable
                         onPress={() => toggleExpand(order._id)}
+                        accessibilityRole="button"
+                        accessibilityState={{ expanded: isOpen }}
                         style={styles.orderSummary}
                       >
                         <View style={styles.flex1}>
                           <View style={styles.hashRow}>
-                            <Hash size={11} color="#9CA3AF" />
-                            <Text style={styles.orderNum}>Order #{order.orderNumber}</Text>
+                            <Text style={styles.orderNum}>Order #{order.orderNumber || order._id.slice(-6).toUpperCase()}</Text>
                             {order.createdByAdmin && (
                               <View style={styles.adminPill}>
                                 <Text style={styles.adminPillText}>Added by admin</Text>
@@ -250,7 +250,7 @@ export default function UserOrdersModal({ user, onClose }) {
                           <View style={styles.insetPanel}>
                             <View style={styles.deliveryHead}>
                               <Truck size={13} color="#4B5563" />
-                              <Text style={styles.deliveryTitle}>Delivery Details</Text>
+                              <Text style={styles.deliveryTitle}>Delivery details</Text>
                             </View>
                             {!!order.customerName && (
                               <View style={styles.metaLine}>
@@ -289,7 +289,7 @@ export default function UserOrdersModal({ user, onClose }) {
                                 />
                               ) : (
                                 <View style={[styles.itemThumb, styles.avatarFallback]}>
-                                  <PackageOpen size={15} color="#CBD5E1" />
+                                  <PackageOpen size={15} color="#9CA3AF" />
                                 </View>
                               )}
                               <View style={styles.flex1}>
@@ -350,12 +350,7 @@ const styles = StyleSheet.create({
   flex1: { flex: 1 },
   disabled: { opacity: 0.35 },
   backdrop: { flex: 1, backgroundColor: 'rgba(17,24,39,0.45)', justifyContent: 'flex-end' },
-  sheet: {
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    maxHeight: '88%',
-  },
+  sheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '88%' },
   handle: {
     width: 40,
     height: 4,
@@ -372,14 +367,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#EEF2F8',
+    borderBottomColor: '#EEF2F7',
   },
   headerLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatar: { width: 40, height: 40, borderRadius: 12, backgroundColor: '#EFF6FF' },
+  avatar: { width: 48, height: 48, borderRadius: 999, backgroundColor: '#EFF6FF' },
   avatarFallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: '#EFF6FF' },
-  title: { fontSize: 15, fontWeight: '900', color: '#111827', textTransform: 'capitalize' },
-  subtitle: { fontSize: 12, color: '#9CA3AF' },
-  closeBtn: { padding: 6, borderRadius: 8, backgroundColor: '#F3F4F6' },
+  title: { fontSize: 17, fontWeight: '800', letterSpacing: -0.3, color: '#111827' },
+  subtitle: { fontSize: 12, color: '#6B7280' },
+  closeBtn: { width: 40, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9' },
 
   body: { padding: 16 },
   listGap: { gap: 10 },
@@ -388,56 +383,34 @@ const styles = StyleSheet.create({
   retryLink: { fontSize: 12, fontWeight: '700', color: '#2563EB', marginTop: 4 },
   emptyText: { fontSize: 13, color: '#9CA3AF' },
 
-  orderCard: {
-    borderRadius: 16,
-    backgroundColor: '#F8FAFF',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-    overflow: 'hidden',
-  },
+  orderCard: { borderRadius: 22, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7', overflow: 'hidden' },
   orderSummary: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10, padding: 14 },
   hashRow: { flexDirection: 'row', alignItems: 'center', gap: 5, flexWrap: 'wrap' },
-  orderNum: { fontSize: 12, color: '#6B7280' },
-  adminPill: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: 999, backgroundColor: '#F3E8FF' },
-  adminPillText: { fontSize: 10, fontWeight: '700', color: '#9333EA' },
+  orderNum: { fontSize: 14, fontWeight: '800', color: '#111827' },
+  adminPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: '#F1F5F9' },
+  adminPillText: { fontSize: 11, fontWeight: '700', color: '#374151' },
   dateRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 4 },
   dateText: { fontSize: 11, color: '#6B7280' },
   summaryRight: { alignItems: 'flex-end', gap: 4 },
   badge: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
   badgeText: { fontSize: 11, fontWeight: '700', textTransform: 'capitalize' },
-  amount: { fontSize: 14, fontWeight: '900', color: '#111827' },
+  amount: { fontSize: 17, fontWeight: '800', color: '#111827' },
 
-  expandedBody: { padding: 14, borderTopWidth: 1, borderTopColor: '#E5EDFB', gap: 12 },
+  expandedBody: { padding: 14, borderTopWidth: 1, borderTopColor: '#EEF2F7', gap: 12 },
   payMeta: { gap: 6 },
   metaLine: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
   metaLabel: { fontSize: 12, color: '#6B7280' },
   metaStrong: { fontSize: 12, fontWeight: '700', color: '#374151', textTransform: 'uppercase' },
   monoVal: { fontSize: 11, color: '#374151', flex: 1 },
 
-  insetPanel: {
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-    gap: 5,
-  },
+  insetPanel: { padding: 12, borderRadius: 16, backgroundColor: '#F8FAFC', gap: 6 },
   deliveryHead: { flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 },
   deliveryTitle: { fontSize: 12, fontWeight: '700', color: '#374151' },
-  deliveryText: { fontSize: 12, color: '#4B5563', flex: 1 },
+  deliveryText: { fontSize: 12, color: '#374151', flex: 1 },
 
-  itemsHead: { fontSize: 12, fontWeight: '700', color: '#4B5563' },
-  itemRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 10,
-    borderRadius: 12,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-  },
-  itemThumb: { width: 40, height: 40, borderRadius: 8 },
+  itemsHead: { fontSize: 12, fontWeight: '700', color: '#374151' },
+  itemRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 16, backgroundColor: '#F8FAFC' },
+  itemThumb: { width: 48, height: 48, borderRadius: 14 },
   itemName: { fontSize: 12, fontWeight: '700', color: '#1F2937' },
   itemSub: { fontSize: 11, color: '#9CA3AF', marginTop: 1 },
   itemPrice: { fontSize: 12, fontWeight: '800', color: '#111827' },
@@ -449,9 +422,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 12,
     borderTopWidth: 1,
-    borderTopColor: '#EEF2F8',
+    borderTopColor: '#EEF2F7',
   },
-  pageBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, padding: 6 },
-  pageBtnText: { fontSize: 12, fontWeight: '700', color: '#4B5563' },
+  pageBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 40, paddingHorizontal: 16, borderRadius: 999, backgroundColor: '#F1F5F9' },
+  pageBtnText: { fontSize: 12, fontWeight: '700', color: '#374151' },
   pageInfo: { fontSize: 12, fontWeight: '600', color: '#9CA3AF' },
 });

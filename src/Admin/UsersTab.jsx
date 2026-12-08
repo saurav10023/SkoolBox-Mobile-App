@@ -34,33 +34,22 @@ import Pulse from '@/components/Pulse';
 import ConfirmModal from './ConfirmModal';
 import UserOrdersModal from './UserOrdersModal';
 
-const TONES = {
-  teal: { border: '#99F6E4', text: '#0D9488' },
-  orange: { border: '#FED7AA', text: '#EA580C' },
-  green: { border: '#BBF7D0', text: '#16A34A' },
-  purple: { border: '#E9D5FF', text: '#9333EA' },
-  indigo: { border: '#C7D2FE', text: '#4F46E5' },
-  blue: { border: '#BFDBFE', text: '#2563EB' },
-  red: { border: '#FECACA', text: '#EF4444' },
-};
-
-const ActionBtn = ({ icon, label, tone, onClick, disabled }) => {
-  const pal = TONES[tone] || TONES.blue;
-  return (
-    <Pressable
-      onPress={onClick}
-      disabled={disabled}
-      style={[
-        styles.actionBtn,
-        { borderColor: pal.border },
-        disabled && styles.disabled,
-      ]}
-    >
-      {icon}
-      <Text style={[styles.actionBtnText, { color: pal.text }]}>{label}</Text>
-    </Pressable>
-  );
-};
+const ActionBtn = ({ icon, label, danger, onClick, disabled }) => (
+  <Pressable
+    onPress={onClick}
+    disabled={disabled}
+    accessibilityRole="button"
+    style={({ pressed }) => [
+      styles.actionBtn,
+      danger && styles.actionBtnDanger,
+      disabled && styles.disabled,
+      pressed && styles.pressed,
+    ]}
+  >
+    {icon}
+    <Text style={[styles.actionBtnText, danger && styles.actionBtnTextDanger]}>{label}</Text>
+  </Pressable>
+);
 
 export default function UsersTab({ showToast }) {
   const insets = useSafeAreaInsets();
@@ -94,6 +83,9 @@ export default function UsersTab({ showToast }) {
   const [searching, setSearching] = useState(false);
   const [searchTotal, setSearchTotal] = useState(0);
   const [openMenuId, setOpenMenuId] = useState(null);
+  const [roleTarget, setRoleTarget] = useState(null);
+  const [resetError, setResetError] = useState('');
+  const [loadError, setLoadError] = useState(false);
 
   const isMobileValid = /^[0-9]{10}$/.test(createData.mobileNumber);
   const isSearching = searchQuery.trim().length > 0;
@@ -106,7 +98,9 @@ export default function UsersTab({ showToast }) {
       ]);
       setRegularUsers(usersRes.data.data || []);
       setAdmins(adminsRes.data.data || []);
+      setLoadError(false);
     } catch {
+      setLoadError(true);
       showToast('Failed to fetch users', 'error');
     } finally {
       setLoading(false);
@@ -124,6 +118,7 @@ export default function UsersTab({ showToast }) {
       setSearching(false);
       return;
     }
+    let stale = false;
     setSearching(true);
     const timer = setTimeout(async () => {
       try {
@@ -134,16 +129,21 @@ export default function UsersTab({ showToast }) {
             limit: 30,
           },
         });
+        if (stale) return;
         setSearchResults(res.data.data.users || []);
         setSearchTotal(res.data.data.pagination?.total ?? 0);
       } catch {
+        if (stale) return;
         showToast('Search failed', 'error');
         setSearchResults([]);
       } finally {
-        setSearching(false);
+        if (!stale) setSearching(false);
       }
     }, 400);
-    return () => clearTimeout(timer);
+    return () => {
+      stale = true;
+      clearTimeout(timer);
+    };
   }, [searchQuery, view, showToast]);
 
   const updateBoth = (userId, patch) => {
@@ -173,21 +173,21 @@ export default function UsersTab({ showToast }) {
       const res = await API.patch(`/api/v1/users/admin/toggle/${userId}`);
       const newRole = res.data.data.role;
 
-      if (searchResults) {
-        setSearchResults(prev =>
-          prev.map(u => (u._id === userId ? { ...u, role: newRole } : u)),
-        );
-      } else if (newRole === 'admin') {
+      const user = [...regularUsers, ...admins, ...(searchResults || [])].find(
+        u => u._id === userId,
+      );
+      setSearchResults(prev =>
+        prev ? prev.map(u => (u._id === userId ? { ...u, role: newRole } : u)) : prev,
+      );
+      if (user) {
+        const updated = { ...user, role: newRole };
         setRegularUsers(prev => {
-          const user = prev.find(u => u._id === userId);
-          if (user) setAdmins(a => [{ ...user, role: 'admin' }, ...a]);
-          return prev.filter(u => u._id !== userId);
+          const rest = prev.filter(u => u._id !== userId);
+          return newRole === 'admin' ? rest : [updated, ...rest];
         });
-      } else {
         setAdmins(prev => {
-          const user = prev.find(u => u._id === userId);
-          if (user) setRegularUsers(a => [{ ...user, role: 'user' }, ...a]);
-          return prev.filter(u => u._id !== userId);
+          const rest = prev.filter(u => u._id !== userId);
+          return newRole === 'admin' ? [updated, ...rest] : rest;
         });
       }
 
@@ -217,10 +217,11 @@ export default function UsersTab({ showToast }) {
   };
 
   const handleResetPassword = async () => {
-    if (!newPassword) {
-      showToast('Enter a new password', 'error');
+    if (newPassword.length < 6) {
+      setResetError('Password must be at least 6 characters');
       return;
     }
+    setResetError('');
     try {
       await API.patch(`/api/v1/users/admin/users/${resetModal}/reset-password`, {
         newPassword,
@@ -229,7 +230,7 @@ export default function UsersTab({ showToast }) {
       setResetModal(null);
       setNewPassword('');
     } catch {
-      showToast('Failed to reset password', 'error');
+      setResetError('Failed to reset password');
     }
   };
 
@@ -275,11 +276,37 @@ export default function UsersTab({ showToast }) {
     return (
       <View style={styles.sectionGap}>
         {[1, 2, 3, 4].map(i => (
-          <Pulse key={i} style={{ height: 84, borderRadius: 18 }} />
+          <Pulse key={i} style={{ height: 112, borderRadius: 22 }} />
         ))}
       </View>
     );
   }
+
+  if (loadError && regularUsers.length + admins.length === 0) {
+    return (
+      <View style={styles.errorAlert} accessibilityRole="alert">
+        <AlertCircle size={18} color="#DC2626" />
+        <Text style={styles.errorAlertText}>Could not load users.</Text>
+        <Pressable
+          onPress={() => {
+            setLoading(true);
+            fetchAll();
+          }}
+          hitSlop={14}
+          accessibilityRole="button"
+        >
+          <Text style={styles.retryText}>Retry</Text>
+        </Pressable>
+      </View>
+    );
+  }
+
+  const closeReset = () => {
+    setResetModal(null);
+    setNewPassword('');
+    setResetError('');
+    setShowPass(false);
+  };
 
   const currentList = view === 'users' ? regularUsers : admins;
   const displayList = isSearching ? searchResults || [] : currentList;
@@ -288,56 +315,27 @@ export default function UsersTab({ showToast }) {
     <View style={styles.sectionGap}>
       {/* Header row */}
       <View style={styles.headerRow}>
-        <View style={styles.segTrack}>
-          <Pressable
-            onPress={() => setView('users')}
-            style={[styles.segBtn, view === 'users' && styles.segBtnActive]}
-          >
-            <Users size={14} color={view === 'users' ? '#1D4ED8' : '#9CA3AF'} />
-            <Text style={[styles.segText, view === 'users' && { color: '#1D4ED8' }]}>
-              Users
-            </Text>
-            <View
-              style={[
-                styles.segCount,
-                { backgroundColor: view === 'users' ? '#DBEAFE' : '#E5E7EB' },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.segCountText,
-                  { color: view === 'users' ? '#2563EB' : '#6B7280' },
-                ]}
+        <View style={styles.segTrack} accessibilityRole="tablist">
+          {[
+            { key: 'users', Icon: Users, text: 'Users', count: regularUsers.length },
+            { key: 'admins', Icon: ShieldCheck, text: 'Admins', count: admins.length },
+          ].map(({ key, Icon, text, count }) => {
+            const active = view === key;
+            return (
+              <Pressable
+                key={key}
+                onPress={() => setView(key)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                style={[styles.segBtn, active && styles.segBtnActive]}
               >
-                {regularUsers.length}
-              </Text>
-            </View>
-          </Pressable>
-
-          <Pressable
-            onPress={() => setView('admins')}
-            style={[styles.segBtn, view === 'admins' && styles.segBtnActive]}
-          >
-            <ShieldCheck size={14} color={view === 'admins' ? '#7E22CE' : '#9CA3AF'} />
-            <Text style={[styles.segText, view === 'admins' && { color: '#7E22CE' }]}>
-              Admins
-            </Text>
-            <View
-              style={[
-                styles.segCount,
-                { backgroundColor: view === 'admins' ? '#F3E8FF' : '#E5E7EB' },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.segCountText,
-                  { color: view === 'admins' ? '#9333EA' : '#6B7280' },
-                ]}
-              >
-                {admins.length}
-              </Text>
-            </View>
-          </Pressable>
+                <Icon size={16} color={active ? '#2563EB' : '#6B7280'} />
+                <Text style={[styles.segText, active && styles.segTextActive]}>
+                  {text} ({count})
+                </Text>
+              </Pressable>
+            );
+          })}
         </View>
 
         <Pressable
@@ -349,12 +347,12 @@ export default function UsersTab({ showToast }) {
         >
           {showCreateForm ? (
             <>
-              <X size={14} color="#4B5563" />
+              <X size={16} color="#374151" />
               <Text style={styles.createToggleCancelText}>Cancel</Text>
             </>
           ) : (
             <>
-              <UserPlus size={14} color="#fff" />
+              <UserPlus size={16} color="#fff" />
               <Text style={styles.createToggleText}>Create user</Text>
             </>
           )}
@@ -372,12 +370,12 @@ export default function UsersTab({ showToast }) {
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
-            placeholder={`Search ${view === 'users' ? 'users' : 'admins'} by name, email, or mobile...`}
+            placeholder="Search name, email or mobile"
             placeholderTextColor="#9CA3AF"
             style={styles.searchInput}
           />
           {!!searchQuery && (
-            <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
+            <Pressable onPress={() => setSearchQuery('')} hitSlop={14} accessibilityLabel="Clear search">
               <X size={16} color="#9CA3AF" />
             </Pressable>
           )}
@@ -394,14 +392,9 @@ export default function UsersTab({ showToast }) {
       {/* Create User Form */}
       {showCreateForm && (
         <View style={styles.createCard}>
-          <View style={styles.createHead}>
-            <View style={styles.createIconChip}>
-              <UserPlus size={15} color="#1D4ED8" />
-            </View>
-            <View>
-              <Text style={styles.createTitle}>Create new user</Text>
-              <Text style={styles.createSub}>No OTP required — admin creates directly</Text>
-            </View>
+          <View>
+            <Text style={styles.createTitle}>Create new user</Text>
+            <Text style={styles.createSub}>No OTP required. The account is created directly.</Text>
           </View>
 
           {!!createError && (
@@ -460,13 +453,14 @@ export default function UsersTab({ showToast }) {
             />
             <Pressable
               onPress={() => setShowCreatePass(s => !s)}
+              accessibilityLabel="Show or hide password"
               style={styles.eyeBtn}
               hitSlop={8}
             >
               {showCreatePass ? (
-                <EyeOff size={14} color="#9CA3AF" />
+                <EyeOff size={18} color="#6B7280" />
               ) : (
-                <Eye size={14} color="#9CA3AF" />
+                <Eye size={18} color="#6B7280" />
               )}
             </Pressable>
           </View>
@@ -504,19 +498,18 @@ export default function UsersTab({ showToast }) {
                   onPress={() => setCreateData(prev => ({ ...prev, role: r }))}
                   style={[
                     styles.roleBtn,
-                    active &&
-                      (r === 'admin' ? styles.roleBtnAdmin : styles.roleBtnUser),
+                    active && styles.roleBtnActive,
                   ]}
                 >
                   {r === 'admin' ? (
-                    <ShieldCheck size={13} color={active ? '#7E22CE' : '#6B7280'} />
+                    <ShieldCheck size={16} color={active ? '#2563EB' : '#6B7280'} />
                   ) : (
-                    <Users size={13} color={active ? '#1D4ED8' : '#6B7280'} />
+                    <Users size={16} color={active ? '#2563EB' : '#6B7280'} />
                   )}
                   <Text
                     style={[
                       styles.roleText,
-                      active && { color: r === 'admin' ? '#7E22CE' : '#1D4ED8' },
+                      active && { color: '#2563EB' },
                     ]}
                   >
                     {r}
@@ -547,17 +540,17 @@ export default function UsersTab({ showToast }) {
       {isSearching && searching ? (
         <View style={styles.sectionGap}>
           {[1, 2].map(i => (
-            <Pulse key={i} style={{ height: 84, borderRadius: 18 }} />
+            <Pulse key={i} style={{ height: 112, borderRadius: 22 }} />
           ))}
         </View>
       ) : displayList.length === 0 ? (
         <View style={styles.emptyCard}>
           {isSearching ? (
-            <SearchX size={28} color="#CBD5E1" />
+            <SearchX size={28} color="#9CA3AF" />
           ) : view === 'admins' ? (
-            <ShieldCheck size={28} color="#CBD5E1" />
+            <ShieldCheck size={28} color="#9CA3AF" />
           ) : (
-            <Users size={28} color="#CBD5E1" />
+            <Users size={28} color="#9CA3AF" />
           )}
           <Text style={styles.emptyText}>
             {isSearching
@@ -598,7 +591,9 @@ export default function UsersTab({ showToast }) {
                   <Pressable
                     onPress={() => setOpenMenuId(menuOpen ? null : user._id)}
                     style={styles.menuBtn}
-                    accessibilityLabel="Actions"
+                    accessibilityRole="button"
+                    accessibilityLabel={`Actions for ${user.username}`}
+                    accessibilityState={{ expanded: menuOpen }}
                   >
                     <ChevronDown
                       size={16}
@@ -614,14 +609,14 @@ export default function UsersTab({ showToast }) {
                       styles.badge,
                       {
                         backgroundColor:
-                          user.role === 'admin' ? '#F3E8FF' : '#F3F4F6',
+                          user.role === 'admin' ? '#EFF6FF' : '#F1F5F9',
                       },
                     ]}
                   >
                     <Text
                       style={[
                         styles.badgeText,
-                        { color: user.role === 'admin' ? '#7E22CE' : '#6B7280' },
+                        { color: user.role === 'admin' ? '#2563EB' : '#374151' },
                       ]}
                     >
                       {user.role === 'admin' ? 'Admin' : 'User'}
@@ -650,9 +645,8 @@ export default function UsersTab({ showToast }) {
                 {menuOpen && (
                   <View style={styles.actionsWrap}>
                     <ActionBtn
-                      icon={<Receipt size={13} color="#0D9488" />}
+                      icon={<Receipt size={16} color="#374151" />}
                       label="View orders"
-                      tone="teal"
                       onClick={() => {
                         setOrdersModalUser(user);
                         setOpenMenuId(null);
@@ -661,13 +655,12 @@ export default function UsersTab({ showToast }) {
                     <ActionBtn
                       icon={
                         actionId === user._id ? (
-                          <ActivityIndicator size="small" color="#EA580C" />
+                          <ActivityIndicator size="small" color="#2563EB" />
                         ) : (
-                          <Ban size={13} color={user.isBlocked ? '#16A34A' : '#EA580C'} />
+                          <Ban size={16} color="#374151" />
                         )
                       }
                       label={user.isBlocked ? 'Unblock' : 'Block'}
-                      tone={user.isBlocked ? 'green' : 'orange'}
                       disabled={actionId === user._id}
                       onClick={() => {
                         handleToggleBlock(user._id);
@@ -677,34 +670,32 @@ export default function UsersTab({ showToast }) {
                     <ActionBtn
                       icon={
                         toggleAdminId === user._id ? (
-                          <ActivityIndicator size="small" color="#4F46E5" />
+                          <ActivityIndicator size="small" color="#2563EB" />
                         ) : user.role === 'admin' ? (
-                          <ShieldOff size={13} color="#9333EA" />
+                          <ShieldOff size={16} color="#374151" />
                         ) : (
-                          <ShieldCheck size={13} color="#4F46E5" />
+                          <ShieldCheck size={16} color="#374151" />
                         )
                       }
                       label={user.role === 'admin' ? 'Revoke admin' : 'Make admin'}
-                      tone={user.role === 'admin' ? 'purple' : 'indigo'}
                       disabled={toggleAdminId === user._id}
                       onClick={() => {
-                        handleToggleAdmin(user._id);
+                        setRoleTarget(user);
                         setOpenMenuId(null);
                       }}
                     />
                     <ActionBtn
-                      icon={<RefreshCw size={13} color="#2563EB" />}
+                      icon={<RefreshCw size={16} color="#374151" />}
                       label="Reset password"
-                      tone="blue"
                       onClick={() => {
                         setResetModal(user._id);
                         setOpenMenuId(null);
                       }}
                     />
                     <ActionBtn
-                      icon={<Trash2 size={13} color="#EF4444" />}
-                      label="Delete"
-                      tone="red"
+                      icon={<Trash2 size={16} color="#DC2626" />}
+                      label="Delete user"
+                      danger
                       onClick={() => {
                         setConfirm(user._id);
                         setOpenMenuId(null);
@@ -724,10 +715,7 @@ export default function UsersTab({ showToast }) {
         transparent
         animationType="fade"
         statusBarTranslucent
-        onRequestClose={() => {
-          setResetModal(null);
-          setNewPassword('');
-        }}
+        onRequestClose={closeReset}
       >
         <KeyboardAvoidingView
           behavior="padding"
@@ -747,6 +735,7 @@ export default function UsersTab({ showToast }) {
               />
               <Pressable
                 onPress={() => setShowPass(s => !s)}
+              accessibilityLabel="Show or hide password"
                 style={styles.eyeBtn}
                 hitSlop={8}
               >
@@ -757,12 +746,15 @@ export default function UsersTab({ showToast }) {
                 )}
               </Pressable>
             </View>
+            {!!resetError && (
+              <View style={styles.errorAlert} accessibilityRole="alert">
+                <AlertCircle size={16} color="#DC2626" />
+                <Text style={styles.errorAlertText}>{resetError}</Text>
+              </View>
+            )}
             <View style={styles.modalActions}>
               <Pressable
-                onPress={() => {
-                  setResetModal(null);
-                  setNewPassword('');
-                }}
+                onPress={closeReset}
                 style={styles.modalCancelBtn}
               >
                 <Text style={styles.modalCancelText}>Cancel</Text>
@@ -778,8 +770,25 @@ export default function UsersTab({ showToast }) {
       {confirm && (
         <ConfirmModal
           message="Delete this user permanently?"
+          confirmLabel="Delete"
           onConfirm={() => handleDelete(confirm)}
           onCancel={() => setConfirm(null)}
+        />
+      )}
+
+      {roleTarget && (
+        <ConfirmModal
+          message={
+            roleTarget.role === 'admin'
+              ? `Remove admin access from ${roleTarget.username}?`
+              : `Give ${roleTarget.username} full admin access?`
+          }
+          confirmLabel={roleTarget.role === 'admin' ? 'Revoke' : 'Make admin'}
+          onConfirm={() => {
+            handleToggleAdmin(roleTarget._id);
+            setRoleTarget(null);
+          }}
+          onCancel={() => setRoleTarget(null)}
         />
       )}
 
@@ -794,192 +803,71 @@ export default function UsersTab({ showToast }) {
 }
 
 const styles = StyleSheet.create({
+  pressed: { opacity: 0.8 },
+  segTextActive: { color: '#2563EB', fontWeight: '700' },
+  roleBtnActive: { borderColor: '#2563EB', backgroundColor: '#EFF6FF' },
+  actionBtnDanger: { backgroundColor: '#FEF2F2' },
+  actionBtnTextDanger: { color: '#DC2626' },
+  retryText: { fontSize: 13, fontWeight: '700', color: '#DC2626' },
   flex1: { flex: 1 },
   sectionGap: { gap: 12 },
   disabled: { opacity: 0.5 },
 
-  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' },
-  segTrack: {
-    flex: 1,
-    minWidth: 200,
-    flexDirection: 'row',
-    padding: 4,
-    borderRadius: 14,
-    backgroundColor: 'rgba(255,255,255,0.7)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-    gap: 4,
-  },
-  segBtn: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingVertical: 8,
-    borderRadius: 10,
-  },
-  segBtnActive: { backgroundColor: '#FFFFFF' },
-  segText: { fontSize: 13, fontWeight: '700', color: '#9CA3AF' },
-  segCount: { paddingHorizontal: 6, paddingVertical: 1, borderRadius: 999 },
-  segCountText: { fontSize: 10, fontWeight: '800' },
+  headerRow: { gap: 12 },
+  segTrack: { flexDirection: 'row', padding: 4, borderRadius: 999, backgroundColor: '#EEF2F7' },
+  segBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, borderRadius: 999 },
+  segBtnActive: { backgroundColor: '#FFFFFF', shadowColor: '#0F172A', shadowOpacity: 0.06, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 2 },
+  segText: { fontSize: 12, fontWeight: '600', color: '#6B7280' },
 
-  createToggleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: '#2563EB',
-  },
-  createToggleCancel: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E5EDFB' },
+  createToggleBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 48, borderRadius: 999, backgroundColor: '#2563EB' },
+  createToggleCancel: { backgroundColor: '#F1F5F9' },
   createToggleText: { fontSize: 13, fontWeight: '700', color: '#fff' },
-  createToggleCancelText: { fontSize: 13, fontWeight: '700', color: '#4B5563' },
+  createToggleCancelText: { fontSize: 13, fontWeight: '700', color: '#374151' },
 
-  searchWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    height: 44,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-  },
+  searchWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, minHeight: 48, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7' },
   searchInput: { flex: 1, fontSize: 14, color: '#1F2937', paddingVertical: 0 },
   searchCount: { fontSize: 12, color: '#9CA3AF', marginTop: 6, marginLeft: 4 },
 
-  createCard: {
-    padding: 16,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-    gap: 8,
-  },
-  createHead: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 4 },
-  createIconChip: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: 'rgba(37,99,235,0.14)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  createTitle: { fontSize: 14, fontWeight: '900', color: '#111827' },
-  createSub: { fontSize: 11, color: '#9CA3AF' },
-  errorAlert: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 10,
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
-  },
-  errorAlertText: { fontSize: 12, color: '#B91C1C', flex: 1 },
+  createCard: { padding: 16, borderRadius: 22, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7', gap: 8 },
+  createTitle: { fontSize: 17, fontWeight: '800', letterSpacing: -0.3, color: '#111827' },
+  createSub: { fontSize: 12, color: '#6B7280' },
+  errorAlert: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2' },
+  errorAlertText: { flex: 1, fontSize: 13, fontWeight: '600', color: '#DC2626' },
 
-  label: { fontSize: 12, fontWeight: '600', color: '#4B5563', marginTop: 4 },
-  input: {
-    backgroundColor: '#F8FAFF',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: '#1F2937',
-  },
+  label: { fontSize: 12, fontWeight: '600', color: '#374151', marginTop: 4 },
+  input: { minHeight: 48, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14, color: '#1F2937' },
   inputError: { borderColor: '#FCA5A5' },
   hint: { fontSize: 12, marginLeft: 2 },
   passRow: { position: 'relative', justifyContent: 'center' },
-  passInput: { paddingRight: 38 },
-  eyeBtn: { position: 'absolute', right: 12 },
+  passInput: { paddingRight: 44 },
+  eyeBtn: { position: 'absolute', right: 14 },
 
   roleRow: { flexDirection: 'row', gap: 10, marginTop: 2 },
-  roleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 16,
-    paddingVertical: 9,
-    borderRadius: 12,
-    borderWidth: 1.5,
-    borderColor: '#E5E7EB',
-    backgroundColor: '#FFFFFF',
-  },
-  roleBtnUser: { borderColor: '#60A5FA', backgroundColor: '#EFF6FF' },
-  roleBtnAdmin: { borderColor: '#C084FC', backgroundColor: '#FAF5FF' },
+  roleBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44, borderRadius: 999, borderWidth: 1, borderColor: '#D1D5DB', backgroundColor: '#FFFFFF' },
   roleText: { fontSize: 12, fontWeight: '700', color: '#6B7280', textTransform: 'capitalize' },
 
-  submitBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: '#2563EB',
-    marginTop: 6,
-  },
+  submitBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 52, borderRadius: 999, backgroundColor: '#2563EB', marginTop: 6 },
   submitText: { fontSize: 14, fontWeight: '700', color: '#fff' },
 
-  userCard: {
-    padding: 14,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-    gap: 10,
-  },
+  userCard: { padding: 14, borderRadius: 22, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7', gap: 12 },
   userTop: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
   userLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 },
-  avatar: { width: 44, height: 44, borderRadius: 12, backgroundColor: '#EFF6FF' },
+  avatar: { width: 52, height: 52, borderRadius: 999, backgroundColor: '#EFF6FF' },
   avatarFallback: { alignItems: 'center', justifyContent: 'center' },
   username: { fontSize: 14, fontWeight: '800', color: '#111827', textTransform: 'capitalize' },
-  userSub: { fontSize: 12, color: '#9CA3AF' },
-  menuBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: '#F8FAFF',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  userSub: { fontSize: 12, color: '#6B7280' },
+  menuBtn: { width: 40, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9' },
   badgesRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
   badge: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
   badgeText: { fontSize: 11, fontWeight: '700' },
   joinedText: { fontSize: 11, color: '#9CA3AF' },
 
-  actionsWrap: { gap: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#EEF2F8' },
-  actionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 10,
-    borderWidth: 1,
-    backgroundColor: '#FFFFFF',
-  },
-  actionBtnText: { fontSize: 13, fontWeight: '600' },
+  actionsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#EEF2F7' },
+  actionBtn: { flexGrow: 1, flexBasis: '45%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44, paddingHorizontal: 8, borderRadius: 999, backgroundColor: '#F1F5F9' },
+  actionBtnText: { fontSize: 13, fontWeight: '600', color: '#374151' },
 
-  emptyCard: {
-    alignItems: 'center',
-    paddingVertical: 48,
-    gap: 8,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.88)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-  },
-  emptyText: { fontSize: 13, color: '#9CA3AF' },
+  emptyCard: { alignItems: 'center', paddingVertical: 48, gap: 8 },
+  emptyText: { fontSize: 13, color: '#6B7280' },
 
   modalBackdrop: {
     flex: 1,
@@ -988,18 +876,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     padding: 20,
   },
-  modalCard: {
-    width: '100%',
-    maxWidth: 360,
-    padding: 20,
-    borderRadius: 20,
-    backgroundColor: '#FFFFFF',
-    gap: 14,
-  },
-  modalTitle: { fontSize: 15, fontWeight: '900', color: '#111827' },
+  modalCard: { width: '100%', maxWidth: 360, padding: 20, borderRadius: 28, backgroundColor: '#FFFFFF', gap: 14 },
+  modalTitle: { fontSize: 15, fontWeight: '800', color: '#111827' },
   modalActions: { flexDirection: 'row', gap: 10 },
-  modalCancelBtn: { flex: 1, paddingVertical: 11, borderRadius: 12, backgroundColor: '#F3F4F6', alignItems: 'center' },
-  modalCancelText: { fontSize: 13, fontWeight: '700', color: '#4B5563' },
-  modalSaveBtn: { flex: 1, paddingVertical: 11, borderRadius: 12, backgroundColor: '#2563EB', alignItems: 'center' },
+  modalCancelBtn: { flex: 1, minHeight: 48, borderRadius: 999, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
+  modalCancelText: { fontSize: 13, fontWeight: '700', color: '#374151' },
+  modalSaveBtn: { flex: 1, minHeight: 48, borderRadius: 999, backgroundColor: '#2563EB', alignItems: 'center', justifyContent: 'center' },
   modalSaveText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
 });

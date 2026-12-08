@@ -1,40 +1,31 @@
 // src/screens/LoginScreen.jsx
-// Port of pages/Login.jsx. POST /api/v1/users/login with { loginId, password }.
+// POST /api/v1/users/login with { loginId, password }.
+// Restyled to the Skool Box mobile UI style guide.
 
-import React, { useState } from 'react';
-import {
-  ActivityIndicator,
-  Image,
-  KeyboardAvoidingView,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { ArrowRight, Eye, EyeOff, Lock, Sparkles, User } from 'lucide-react-native';
+import React, { useRef, useState } from 'react';
+import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Eye, EyeOff, Lock, ShieldCheck, Truck, User } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import API, { getErrorMessage } from '@/api/axios';
 import { useAuth } from '@/context/AuthContext';
-
-const logo = require('@/images/logo.webp');
-const BLUE = '#2563EB';
-const BLUE_DARK = '#1D4ED8';
+import Reveal from '@/components/Reveal';
+import { AuthHero, C, ErrorBox, Field, LinkText, PrimaryButton } from '@/components/AuthKit';
 
 export default function LoginScreen({ navigation }) {
   const insets = useSafeAreaInsets();
   const { login } = useAuth();
+  const passwordRef = useRef(null);
+
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
-  const canSubmit = loginId.trim().length > 0 && password.length > 0 && !submitting;
+  const isReady = loginId.trim().length > 0 && password.length > 0;
 
   const handleLogin = async () => {
-    if (!canSubmit) return;
+    if (!isReady || submitting) return;
     setError('');
     setSubmitting(true);
     try {
@@ -48,144 +39,122 @@ export default function LoginScreen({ navigation }) {
       if (navigation.canGoBack()) navigation.goBack();
       else navigation.replace('Home');
     } catch (err) {
-      setError(getErrorMessage(err, 'Login failed. Please try again.'));
+      setError(getErrorMessage(err, "Couldn't log you in. Try again."));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.flex1}
-      behavior="padding"
-    >
+    <KeyboardAvoidingView style={styles.flex1} behavior="padding">
       <View style={styles.page}>
-        <View style={[styles.blob, styles.blob1]} />
-        <View style={[styles.blob, styles.blob2]} />
-
         <ScrollView
           contentContainerStyle={[
             styles.scrollContent,
-            { paddingBottom: 20 + insets.bottom },
+            { paddingTop: 12 + insets.top, paddingBottom: 24 + insets.bottom },
           ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
-          <View style={styles.card}>
-            {/* Brand Header */}
-            <Pressable onPress={() => navigation.navigate('Home')} style={styles.logoRow}>
-              <View style={styles.logoChip}>
-                <Image source={logo} style={styles.logoImg} resizeMode="contain" />
-              </View>
-              <View>
-                <Text style={styles.brandName}>Skool Box</Text>
-                <Text style={styles.brandSub}>STORE</Text>
-              </View>
-            </Pressable>
+          <Reveal>
+            <AuthHero
+              before="Welcome "
+              highlight="back"
+              subtitle="Pick up where you left off."
+              onBrandPress={() => navigation.navigate('Home')}
+            />
+          </Reveal>
 
-            <View style={styles.formStack}>
+          <Reveal delay={80}>
+            <View style={styles.formCard}>
               <View style={styles.headerBlock}>
-                <View style={styles.pill}>
-                  <Sparkles size={12} color={BLUE} />
-                  <Text style={styles.pillText}>Member sign in</Text>
-                </View>
-                <Text style={styles.title}>Welcome back</Text>
-                <Text style={styles.subtitle}>Log in with your mobile number or username</Text>
+                <Text style={styles.title}>Log in</Text>
+                <Text style={styles.subtitle}>Use your mobile number or username.</Text>
               </View>
 
-              {/* Error Alert */}
-              {error ? (
-                <View style={styles.errorAlert}>
-                  <View style={styles.errorDot} />
-                  <Text style={styles.errorText}>{error}</Text>
-                </View>
-              ) : null}
+              <ErrorBox message={error} />
 
-              {/* Login ID */}
-              <View style={styles.fieldGroup}>
-                <Text style={styles.label}>Mobile number or username</Text>
-                <View style={styles.inputWrap}>
-                  <User size={16} color="#9CA3AF" />
-                  <TextInput
-                    style={styles.textInput}
-                    value={loginId}
-                    onChangeText={val => {
-                      setLoginId(val);
-                      if (error) setError('');
-                    }}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    textContentType="username"
-                    placeholder="e.g. 9876543210 or username"
-                    placeholderTextColor="#9CA3AF"
-                    returnKeyType="next"
-                  />
-                </View>
-              </View>
+              <Field
+                label="Mobile number or username"
+                icon={User}
+                value={loginId}
+                onChangeText={val => {
+                  setLoginId(val);
+                  if (error) setError('');
+                }}
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="username"
+                textContentType="username"
+                placeholder="9876543210 or username"
+                returnKeyType="next"
+                blurOnSubmit={false}
+                onSubmitEditing={() => passwordRef.current?.focus()}
+              />
 
-              {/* Password */}
-              <View style={styles.fieldGroup}>
+              <View style={styles.passwordBlock}>
                 <View style={styles.labelRow}>
                   <Text style={styles.label}>Password</Text>
-                  <Pressable onPress={() => navigation.navigate('ForgotPassword')} hitSlop={8}>
-                    <Text style={styles.forgotLink}>Forgot password?</Text>
-                  </Pressable>
+                  <LinkText onPress={() => navigation.navigate('ForgotPassword')}>
+                    Forgot password?
+                  </LinkText>
                 </View>
-                <View style={styles.inputWrap}>
-                  <Lock size={16} color="#9CA3AF" />
-                  <TextInput
-                    style={styles.textInput}
-                    value={password}
-                    onChangeText={val => {
-                      setPassword(val);
-                      if (error) setError('');
-                    }}
-                    secureTextEntry={!showPassword}
-                    autoCapitalize="none"
-                    textContentType="password"
-                    placeholder="Your password"
-                    placeholderTextColor="#9CA3AF"
-                    returnKeyType="done"
-                    onSubmitEditing={handleLogin}
-                  />
-                  <Pressable onPress={() => setShowPassword(s => !s)} hitSlop={8}>
-                    {showPassword ? (
-                      <EyeOff size={16} color="#9CA3AF" />
-                    ) : (
-                      <Eye size={16} color="#9CA3AF" />
-                    )}
-                  </Pressable>
-                </View>
+                <Field
+                  inputRef={passwordRef}
+                  icon={Lock}
+                  accessibilityLabel="Password"
+                  value={password}
+                  onChangeText={val => {
+                    setPassword(val);
+                    if (error) setError('');
+                  }}
+                  secureTextEntry={!showPassword}
+                  autoCapitalize="none"
+                  autoComplete="password"
+                  textContentType="password"
+                  placeholder="Your password"
+                  returnKeyType="done"
+                  onSubmitEditing={handleLogin}
+                  right={
+                    <Pressable
+                      onPress={() => setShowPassword(s => !s)}
+                      hitSlop={12}
+                      accessibilityRole="button"
+                      accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? (
+                        <EyeOff size={18} color={C.muted} strokeWidth={1.9} />
+                      ) : (
+                        <Eye size={18} color={C.muted} strokeWidth={1.9} />
+                      )}
+                    </Pressable>
+                  }
+                />
               </View>
 
-              {/* Submit Button */}
-              <Pressable
-                style={({ pressed }) => [
-                  styles.primaryBtnFull,
-                  !canSubmit && styles.btnDisabled,
-                  pressed && styles.pressed,
-                ]}
+              <PrimaryButton
+                label="Log in"
                 onPress={handleLogin}
-                disabled={!canSubmit}
-              >
-                {submitting ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <>
-                    <Text style={styles.primaryBtnText}>Log in</Text>
-                    <ArrowRight size={16} color="#fff" />
-                  </>
-                )}
-              </Pressable>
-
-              {/* Footer link */}
-              <View style={styles.footerRow}>
-                <Text style={styles.footerText}>New here? </Text>
-                <Pressable onPress={() => navigation.navigate('Register')} hitSlop={8}>
-                  <Text style={styles.footerLink}>Create an account</Text>
-                </Pressable>
-              </View>
+                disabled={!isReady}
+                loading={submitting}
+              />
             </View>
+          </Reveal>
+
+          <View style={styles.perks}>
+            <View style={styles.perk}>
+              <ShieldCheck size={14} color={C.primary} strokeWidth={1.9} />
+              <Text style={styles.perkText}>Secure payments</Text>
+            </View>
+            <View style={styles.perk}>
+              <Truck size={14} color={C.primary} strokeWidth={1.9} />
+              <Text style={styles.perkText}>Free delivery</Text>
+            </View>
+          </View>
+
+          <View style={styles.footerRow}>
+            <Text style={styles.footerText}>New here?</Text>
+            <LinkText onPress={() => navigation.navigate('Register')}>Create an account</LinkText>
           </View>
         </ScrollView>
       </View>
@@ -195,125 +164,33 @@ export default function LoginScreen({ navigation }) {
 
 const styles = StyleSheet.create({
   flex1: { flex: 1 },
-  page: { flex: 1, backgroundColor: '#F8FAFC' },
-  blob: { position: 'absolute', borderRadius: 999 },
-  blob1: {
-    width: 280,
-    height: 280,
-    top: -100,
-    right: -80,
-    backgroundColor: 'rgba(37,99,235,0.12)',
-  },
-  blob2: {
-    width: 260,
-    height: 260,
-    bottom: -80,
-    left: -80,
-    backgroundColor: 'rgba(37,99,235,0.1)',
-  },
-  scrollContent: {
-    flexGrow: 1,
-    justifyContent: 'center',
-    padding: 20,
-  },
-  card: {
-    borderRadius: 24,
-    padding: 24,
-    backgroundColor: 'rgba(255,255,255,0.9)',
+  page: { flex: 1, backgroundColor: C.background },
+  scrollContent: { flexGrow: 1, paddingHorizontal: 16, gap: 16 },
+  formCard: {
+    gap: 16,
+    padding: 16,
+    borderRadius: 20,
+    backgroundColor: C.surface,
     borderWidth: 1,
-    borderColor: '#E5EDFB',
-    shadowColor: BLUE,
-    shadowOpacity: 0.14,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 4,
-    gap: 20,
+    borderColor: C.border,
   },
+  perks: { flexDirection: 'row', justifyContent: 'center', gap: 16 },
+  perk: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  perkText: { fontSize: 12, fontWeight: '600', color: C.textSecondary },
 
-  logoRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  logoChip: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    padding: 4,
-  },
-  logoImg: { width: '100%', height: '100%' },
-  brandName: { fontSize: 16, fontWeight: '900', color: '#111827' },
-  brandSub: { fontSize: 10, fontWeight: '500', color: BLUE, letterSpacing: 2 },
+  headerBlock: { gap: 2 },
+  title: { fontSize: 20, fontWeight: '800', color: C.text, letterSpacing: -0.3 },
+  subtitle: { fontSize: 13, lineHeight: 18, color: C.muted },
 
-  formStack: { gap: 16 },
-  headerBlock: { gap: 6 },
-  pill: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-  },
-  pillText: { fontSize: 12, fontWeight: '700', color: BLUE_DARK },
-  title: { fontSize: 26, fontWeight: '900', color: '#111827' },
-  subtitle: { fontSize: 13, color: '#6B7280' },
-
-  errorAlert: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderRadius: 12,
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
-  },
-  errorDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: '#EF4444' },
-  errorText: { flex: 1, fontSize: 13, fontWeight: '500', color: '#B91C1C' },
-
-  fieldGroup: { gap: 6 },
+  passwordBlock: { gap: 6 },
   labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  label: { fontSize: 13, fontWeight: '700', color: '#374151' },
-  forgotLink: { fontSize: 12, fontWeight: '700', color: BLUE },
-
-  inputWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    backgroundColor: '#F8FAFF',
-  },
-  textInput: { flex: 1, paddingVertical: 11, fontSize: 14, color: '#1F2937' },
-
-  primaryBtnFull: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 13,
-    borderRadius: 12,
-    backgroundColor: BLUE,
-    width: '100%',
-  },
-  primaryBtnText: { color: '#fff', fontSize: 14, fontWeight: '700' },
+  label: { fontSize: 13, fontWeight: '600', color: C.textSecondary },
 
   footerRow: {
     flexDirection: 'row',
-    justifyContent: 'center',
     alignItems: 'center',
-    paddingTop: 4,
+    justifyContent: 'center',
+    gap: 6,
   },
-  footerText: { fontSize: 13, color: '#6B7280' },
-  footerLink: { fontSize: 13, fontWeight: '700', color: BLUE },
-
-  btnDisabled: { opacity: 0.5 },
-  pressed: { opacity: 0.8 },
+  footerText: { fontSize: 13, color: C.muted },
 });

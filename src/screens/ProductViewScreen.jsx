@@ -21,13 +21,10 @@ import {
   CheckCircle,
   MessageCircleQuestion,
   Minus,
-  Package,
   Plus,
   ShoppingBag,
   ShoppingCart,
-  Tag,
   X,
-  Zap,
 } from 'lucide-react-native';
 import API, { getErrorMessage } from '@/api/axios';
 import { useAuth } from '@/context/AuthContext';
@@ -42,7 +39,6 @@ import { isProductOutOfStock } from '@/utils/product';
 const WHATSAPP_NUMBER = '917004335880';
 
 const BLUE = '#2563EB';
-const GREEN = '#25D366';
 
 export default function ProductViewScreen() {
   const { id } = useRoute().params;
@@ -227,7 +223,7 @@ export default function ProductViewScreen() {
         contentContainerStyle={{ flexGrow: 1 }}
         showsVerticalScrollIndicator={false}
       >
-        <View style={[styles.pad, styles.scrollInner]}>
+        <View style={styles.scrollInner}>
         <Reveal>
           <View style={styles.card}>
             {/* Images */}
@@ -236,7 +232,7 @@ export default function ProductViewScreen() {
                 <Image source={{ uri: mainImage }} style={styles.mainImage} resizeMode="cover" accessibilityLabel={product.name} />
               ) : (
                 <View style={styles.centerFill}>
-                  <ShoppingBag size={40} color="#BFDBFE" />
+                  <ShoppingBag size={40} color="#93C5FD" />
                 </View>
               )}
               <View style={styles.badgeRow} pointerEvents="none">
@@ -271,14 +267,10 @@ export default function ProductViewScreen() {
 
             {/* Info */}
             <View style={styles.info}>
-              <View style={styles.catPill}>
-                <View style={styles.dot} />
-                <Text style={styles.catText}>{product.category}</Text>
-              </View>
+              <Text style={styles.category}>{product.category}</Text>
               <Text style={styles.name}>{product.name}</Text>
 
               <View style={styles.priceRow}>
-                <Tag size={14} color={BLUE} />
                 <Text style={styles.price}>{priceText}</Text>
                 {!selectedSizeData && sizes.length > 1 && <Text style={styles.onwards}>onwards</Text>}
               </View>
@@ -343,7 +335,7 @@ export default function ProductViewScreen() {
                         disabled={quantity <= 1}
                         style={[styles.qtyBtn, quantity <= 1 && styles.dim]}
                       >
-                        <Minus size={14} color="#1D4ED8" />
+                        <Minus size={14} color={BLUE} />
                       </Pressable>
                       <Text style={styles.qtyText}>{quantity}</Text>
                       <Pressable
@@ -351,7 +343,7 @@ export default function ProductViewScreen() {
                         disabled={quantity >= maxQuantity}
                         style={[styles.qtyBtn, quantity >= maxQuantity && styles.dim]}
                       >
-                        <Plus size={14} color="#1D4ED8" />
+                        <Plus size={14} color={BLUE} />
                       </Pressable>
                     </View>
                     <Text style={styles.inStock}>In Stock</Text>
@@ -381,12 +373,6 @@ export default function ProductViewScreen() {
                 </Pressable>
               )}
 
-              <View style={styles.stockRow}>
-                <Package size={13} color="#9CA3AF" />
-                <Text style={[styles.stockText, { color: outOfStock ? '#DC2626' : '#16A34A' }]}>
-                  {outOfStock ? 'Out of Stock' : 'Available'}
-                </Text>
-              </View>
             </View>
           </View>
         </Reveal>
@@ -402,14 +388,14 @@ export default function ProductViewScreen() {
       {/* Sticky action bar */}
       <View style={[styles.bar, { paddingBottom: 10 + insets.bottom }]}>
         <Pressable onPress={() => navigation.navigate('Cart')} style={styles.cartBtn} accessibilityLabel="View cart">
-          <ShoppingCart size={17} color="#1D4ED8" />
+          <ShoppingCart size={19} color="#374151" />
         </Pressable>
 
         <Pressable onPress={handleAddToCart} disabled={cartLoading} style={[styles.secondaryBtn, cartLoading && styles.dim]}>
           {cartLoading ? (
             <ActivityIndicator size="small" color={BLUE} />
           ) : (
-            <ShoppingBag size={15} color={canTransact ? '#1D4ED8' : '#9CA3AF'} />
+            <ShoppingBag size={15} color={canTransact ? BLUE : '#9CA3AF'} />
           )}
           <Text style={[styles.secondaryText, !canTransact && { color: '#9CA3AF' }]}>
             {cartLoading ? 'Adding...' : 'Add to Cart'}
@@ -420,7 +406,6 @@ export default function ProductViewScreen() {
           onPress={handleBuyNow}
           style={[styles.primaryBtn, !canTransact && styles.primaryBtnOff]}
         >
-          <Zap size={15} color="#fff" fill="#fff" />
           <Text style={styles.primaryBtnText}>{!canTransact ? 'Out of Stock' : 'Buy Now'}</Text>
         </Pressable>
       </View>
@@ -474,219 +459,86 @@ export default function ProductViewScreen() {
   );
 }
 
+const row = { flexDirection: 'row', alignItems: 'center' };
+const center = { alignItems: 'center', justifyContent: 'center' };
+const button = { ...row, justifyContent: 'center', gap: 8, minHeight: 46, paddingHorizontal: 20, borderRadius: 999 };
+const card = { borderRadius: 16, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7' };
+
 const styles = StyleSheet.create({
-  page: { flex: 1, backgroundColor: '#F1F5FF' },
-  pad: { padding: 12 },
-  scrollInner: { flex: 1, paddingBottom: 20 },
-  errorPage: { alignItems: 'center', justifyContent: 'center', gap: 16, padding: 24 },
-  errorChip: {
-    width: 64,
-    height: 64,
-    borderRadius: 20,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(239,68,68,0.1)',
-  },
-  errorMsg: { color: '#6B7280', fontSize: 16, textAlign: 'center' },
+  page: { flex: 1, backgroundColor: '#F8FAFC' },
+  pad: { padding: 16 },
+  scrollInner: { flex: 1 },
+  errorPage: { ...center, gap: 16, padding: 24 },
+  errorChip: { ...center, width: 56, height: 56, borderRadius: 16, backgroundColor: '#FEF2F2' },
+  errorMsg: { fontSize: 14, color: '#6B7280', textAlign: 'center' },
   dim: { opacity: 0.4 },
 
-  card: {
-    backgroundColor: 'rgba(255,255,255,0.85)',
-    borderRadius: 24,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.9)',
-    overflow: 'hidden',
-    shadowColor: BLUE,
-    shadowOpacity: 0.2,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 4,
-  },
-  imageBox: {
-    margin: 12,
-    aspectRatio: 1,
-    borderRadius: 18,
-    overflow: 'hidden',
-    backgroundColor: 'rgba(255,255,255,0.6)',
-  },
+  card: { backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#EEF2F7' },
+  imageBox: { aspectRatio: 1, backgroundColor: '#F1F5F9' },
   mainImage: { width: '100%', height: '100%' },
-  centerFill: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  badgeRow: {
-    position: 'absolute',
-    top: 8,
-    left: 8,
-    right: 8,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  badge: {
-    paddingHorizontal: 13,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.85)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.9)',
-  },
-  badgeText: { fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  thumbs: { paddingHorizontal: 12, gap: 6, paddingBottom: 4 },
-  thumb: {
-    width: 48,
-    height: 48,
-    borderRadius: 10,
-    overflow: 'hidden',
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.8)',
-  },
+  centerFill: { ...center, flex: 1 },
+  badgeRow: { position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between' },
+  badge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: '#FFFFFF' },
+  badgeText: { fontSize: 11, fontWeight: '700' },
+  thumbs: { paddingHorizontal: 16, paddingTop: 12, gap: 8 },
+  thumb: { width: 56, height: 56, borderRadius: 12, overflow: 'hidden', borderWidth: 2, borderColor: 'transparent' },
   thumbActive: { borderColor: BLUE },
 
-  info: { padding: 16, gap: 12 },
-  catPill: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 13,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.7)',
-    borderWidth: 1,
-    borderColor: 'rgba(219,234,254,1)',
-  },
-  dot: { width: 6, height: 6, borderRadius: 3, backgroundColor: BLUE },
-  catText: { color: '#1D4ED8', fontSize: 11, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 0.5 },
-  name: { fontSize: 20, fontWeight: '900', color: '#111827', lineHeight: 25 },
-  priceRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  price: { fontSize: 24, fontWeight: '900', color: '#111827' },
-  onwards: { fontSize: 12, color: '#9CA3AF', fontWeight: '500' },
-  desc: { fontSize: 13, color: '#6B7280', lineHeight: 20 },
-  label: { fontSize: 13, fontWeight: '700', color: '#374151' },
-  hint: { fontSize: 12, color: '#9CA3AF' },
+  info: { padding: 16, gap: 14 },
+  category: { marginBottom: -8, fontSize: 12, fontWeight: '600', color: '#6B7280', textTransform: 'capitalize' },
+  name: { fontSize: 20, lineHeight: 26, fontWeight: '800', color: '#111827', letterSpacing: -0.3 },
+  priceRow: { flexDirection: 'row', alignItems: 'baseline', gap: 6, marginTop: -6 },
+  price: { fontSize: 24, fontWeight: '800', color: '#111827' },
+  onwards: { fontSize: 12, color: '#6B7280' },
+  desc: { fontSize: 13, lineHeight: 20, color: '#6B7280' },
+  label: { fontSize: 13, fontWeight: '700', color: '#111827' },
+  hint: { fontSize: 12, color: '#6B7280' },
 
-  sizeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  sizeChip: {
-    minWidth: 44,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
-    alignItems: 'center',
-    borderWidth: 1.5,
-    borderColor: 'rgba(209,213,219,0.9)',
-    backgroundColor: 'rgba(255,255,255,0.7)',
-  },
+  sizeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  sizeChip: { ...center, minWidth: 48, minHeight: 44, paddingHorizontal: 12, borderRadius: 12, borderWidth: 1, borderColor: '#E5E7EB' },
   sizeChipActive: { backgroundColor: BLUE, borderColor: BLUE },
-  sizeChipOos: { backgroundColor: 'rgba(254,242,242,0.7)', borderColor: 'rgba(252,165,165,0.6)' },
+  sizeChipOos: { backgroundColor: '#F8FAFC', borderStyle: 'dashed' },
   sizeText: { fontSize: 13, fontWeight: '700', color: '#374151' },
 
-  qtyRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  qtyBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderRadius: 12,
-    overflow: 'hidden',
-    backgroundColor: 'rgba(255,255,255,0.85)',
-    borderWidth: 1,
-    borderColor: 'rgba(219,234,254,1)',
-  },
-  qtyBtn: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
-  qtyText: { width: 36, textAlign: 'center', fontSize: 14, fontWeight: '900', color: '#111827' },
-  inStock: { fontSize: 12, fontWeight: '700', color: '#16A34A' },
+  qtyRow: { ...row, gap: 12 },
+  qtyBox: { ...row, borderRadius: 999, backgroundColor: '#F1F5F9' },
+  qtyBtn: { ...center, width: 44, height: 44 },
+  qtyText: { width: 32, textAlign: 'center', fontSize: 15, fontWeight: '800', color: '#111827' },
+  inStock: { fontSize: 12, fontWeight: '700', color: '#15803D' },
 
-  feedback: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.85)',
-    borderWidth: 1,
-    borderColor: 'rgba(229,231,235,1)',
-  },
-  feedbackText: { fontSize: 13, flex: 1 },
+  feedback: { ...row, gap: 8, padding: 12, borderRadius: 12, backgroundColor: '#F8FAFC' },
+  feedbackText: { flex: 1, fontSize: 13 },
 
-  waBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 11,
-    borderRadius: 12,
-    backgroundColor: GREEN,
-  },
-  waBtnText: { color: '#fff', fontSize: 14, fontWeight: '700' },
-  stockRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  stockText: { fontSize: 12, fontWeight: '700' },
+  waBtn: { ...button, backgroundColor: '#16A34A' },
+  waBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
 
   bar: {
+    ...row,
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 8,
-    paddingHorizontal: 12,
+    paddingHorizontal: 16,
     paddingTop: 10,
-    backgroundColor: 'rgba(255,255,255,0.96)',
+    backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: 'rgba(229,231,235,0.9)',
+    borderTopColor: '#EEF2F7',
   },
-  cartBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderWidth: 1,
-    borderColor: 'rgba(219,234,254,1)',
-  },
-  secondaryBtn: {
-    flex: 1,
-    height: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.7)',
-    borderWidth: 1.5,
-    borderColor: 'rgba(37,99,235,0.45)',
-  },
-  secondaryText: { color: '#1D4ED8', fontSize: 13, fontWeight: '700' },
-  primaryBtn: {
-    flex: 1,
-    height: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    borderRadius: 12,
-    backgroundColor: BLUE,
-  },
-  primaryBtnOff: { backgroundColor: 'rgba(100,116,139,0.6)' },
-  primaryBtnSolid: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 12, backgroundColor: BLUE },
-  primaryBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  cartBtn: { ...center, width: 44, height: 44, borderRadius: 22, backgroundColor: '#F1F5F9' },
+  secondaryBtn: { ...button, flex: 1, minHeight: 44, paddingHorizontal: 8, backgroundColor: '#EFF6FF' },
+  secondaryText: { color: BLUE, fontSize: 14, fontWeight: '700' },
+  primaryBtn: { ...button, flex: 1, minHeight: 44, paddingHorizontal: 8, backgroundColor: BLUE },
+  primaryBtnOff: { backgroundColor: '#9CA3AF' },
+  primaryBtnSolid: { ...button, backgroundColor: BLUE },
+  primaryBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
 
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: 16 },
-  modal: {
-    width: '100%',
-    padding: 20,
-    gap: 12,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.98)',
-  },
+  backdrop: { flex: 1, justifyContent: 'flex-end', alignItems: 'center', paddingHorizontal: 16, backgroundColor: 'rgba(15,23,42,0.4)' },
+  modal: { width: '100%', padding: 20, gap: 12, borderRadius: 22, backgroundColor: '#FFFFFF' },
   modalTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
-  waChip: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(37,197,94,0.14)',
-  },
-  modalTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  modalTitle: { fontSize: 16, fontWeight: '900', color: '#111827', flex: 1 },
-  modalBody: { fontSize: 14, color: '#6B7280', lineHeight: 21 },
-  later: { fontSize: 12, fontWeight: '600', color: '#9CA3AF' },
+  waChip: { ...center, width: 48, height: 48, borderRadius: 16, backgroundColor: '#F0FDF4' },
+  modalTitleRow: { ...row, gap: 6 },
+  modalTitle: { flex: 1, fontSize: 16, fontWeight: '800', color: '#111827' },
+  modalBody: { fontSize: 13, lineHeight: 20, color: '#6B7280' },
+  later: { fontSize: 13, fontWeight: '600', color: '#6B7280' },
 });

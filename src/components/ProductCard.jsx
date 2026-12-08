@@ -2,7 +2,7 @@
 import React, { memo, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
-import { ArrowUpRight, ShoppingBag } from 'lucide-react-native';
+import { ChevronRight, ShoppingBag } from 'lucide-react-native';
 import Pulse from '@/components/Pulse';
 import Reveal from '@/components/Reveal';
 import { getMinPrice, isProductOutOfStock, isSetProduct } from '@/utils/product';
@@ -16,6 +16,8 @@ function ProductCard({ product, index, width, showSetBadge = false, FallbackIcon
   const isSet = showSetBadge && isSetProduct(product);
   const sizeCount = product.sizes?.length ?? 0;
   const image = product.images?.[0];
+  const totalStock = (product.sizes ?? []).reduce((sum, v) => sum + Number(v.stock || 0), 0);
+  const lowStock = !outOfStock && totalStock > 0 && totalStock <= 5;
 
   const open = () => navigation.navigate('ProductDetail', { id: product._id });
 
@@ -57,11 +59,10 @@ function ProductCard({ product, index, width, showSetBadge = false, FallbackIcon
             </View>
           )}
 
-          {sizeCount > 0 && !outOfStock && (
-            <View style={styles.sizePill}>
-              <Text style={styles.sizeText}>
-                {sizeCount} size{sizeCount > 1 ? 's' : ''}
-              </Text>
+
+          {lowStock && (
+            <View style={styles.lowBadge}>
+              <Text style={styles.badgeText}>Only {totalStock} left</Text>
             </View>
           )}
         </View>
@@ -70,15 +71,16 @@ function ProductCard({ product, index, width, showSetBadge = false, FallbackIcon
           <Text style={styles.name} numberOfLines={2}>
             {product.name}
           </Text>
+          <Text style={styles.meta}>
+            {sizeCount > 0 ? `${sizeCount} size${sizeCount > 1 ? 's' : ''}` : ' '}
+          </Text>
           <View style={styles.priceRow}>
-            <View style={styles.priceBox}>
-              <Text style={styles.from}>{sizeCount > 1 && minPrice !== null ? 'From' : 'Price'}</Text>
-              <Text style={[styles.price, outOfStock && styles.priceOut]} numberOfLines={1}>
-                {minPrice !== null ? `₹${minPrice}` : '—'}
-              </Text>
-            </View>
+            <Text style={[styles.price, outOfStock && styles.priceOut]} numberOfLines={1}>
+              {sizeCount > 1 && minPrice !== null && <Text style={styles.from}>From </Text>}
+              {minPrice !== null ? `₹${minPrice}` : '—'}
+            </Text>
             <View style={[styles.arrow, outOfStock && styles.arrowOut]}>
-              <ArrowUpRight size={17} color={outOfStock ? '#9CA3AF' : '#FFFFFF'} />
+              <ChevronRight size={16} color={outOfStock ? '#9CA3AF' : '#2563EB'} />
             </View>
           </View>
         </View>
@@ -107,59 +109,59 @@ export const SkeletonCard = ({ width }) => (
 
 const styles = StyleSheet.create({
   card: {
-    padding: 6,
-    borderRadius: 22,
-    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: '#EEF2F7',
-    shadowColor: '#0F172A',
-    shadowOpacity: 0.06,
-    shadowRadius: 10,
-    shadowOffset: { width: 0, height: 4 },
-    elevation: 2,
+    backgroundColor: '#FFFFFF',
+    overflow: 'hidden',
   },
-  pressed: { transform: [{ scale: 0.97 }] },
+  pressed: { opacity: 0.8, transform: [{ scale: 0.97 }] },
   fill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  imageWrap: { aspectRatio: 1, borderRadius: 16, overflow: 'hidden', backgroundColor: '#F1F5F9' },
+  imageWrap: { aspectRatio: 1, backgroundColor: '#F1F5F9' },
   dim: { backgroundColor: 'rgba(255,255,255,0.55)' },
 
   badge: {
     position: 'absolute',
     top: 8,
     left: 8,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: 999,
     backgroundColor: '#2563EB',
   },
-  badgeOut: { backgroundColor: '#111827' },
-  badgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
-  sizePill: {
+  lowBadge: {
     position: 'absolute',
-    right: 8,
+    left: 8,
     bottom: 8,
     paddingHorizontal: 8,
     paddingVertical: 3,
     borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.92)',
+    backgroundColor: '#B45309',
   },
-  sizeText: { color: '#374151', fontSize: 10, fontWeight: '600' },
+  badgeOut: { backgroundColor: '#111827' },
+  badgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
 
-  info: { paddingHorizontal: 6, paddingTop: 10, paddingBottom: 4, gap: 8 },
+  info: { padding: 10 },
   name: { minHeight: 36, fontSize: 13, lineHeight: 18, fontWeight: '600', color: '#1F2937' },
-  priceRow: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 6 },
-  priceBox: { flex: 1 },
-  from: { fontSize: 10, fontWeight: '500', color: '#9CA3AF' },
-  price: { fontSize: 17, fontWeight: '800', color: '#111827', letterSpacing: -0.3 },
+  meta: { marginTop: 2, fontSize: 11, color: '#6B7280' },
+  priceRow: {
+    marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  price: { flexShrink: 1, fontSize: 16, fontWeight: '800', color: '#111827', letterSpacing: -0.3 },
   priceOut: { color: '#9CA3AF' },
+  from: { fontSize: 11, fontWeight: '500', color: '#6B7280' },
   arrow: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
+    width: 30,
+    height: 30,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: '#2563EB',
+    backgroundColor: '#EFF6FF',
   },
   arrowOut: { backgroundColor: '#F3F4F6' },
   skelLine: { height: 12, borderRadius: 999, overflow: 'hidden', marginVertical: 4 },

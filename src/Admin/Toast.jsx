@@ -1,30 +1,29 @@
 // src/admin/Toast.jsx
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlertCircle, CheckCircle, X } from 'lucide-react-native';
 
 export default function Toast({ msg, type = 'success', onClose }) {
-  const insets = useSafeAreaInsets();
   const isSuccess = type === 'success';
+  const color = isSuccess ? '#15803D' : '#B91C1C';
+  const Icon = isSuccess ? CheckCircle : AlertCircle;
+
   return (
+    // Sits just above the bottom bar, so no safe-area offset is needed
     <View
-      style={[
-        styles.wrap,
-        { bottom: Math.max(insets.bottom, 12) + 12 },
-        isSuccess ? styles.success : styles.error,
-      ]}
+      style={[styles.wrap, isSuccess ? styles.success : styles.error]}
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
     >
-      {isSuccess ? (
-        <CheckCircle size={16} color="#15803D" />
-      ) : (
-        <AlertCircle size={16} color="#B91C1C" />
-      )}
-      <Text style={[styles.text, { color: isSuccess ? '#15803D' : '#B91C1C' }]}>
-        {msg}
-      </Text>
-      <Pressable onPress={onClose} hitSlop={8}>
-        <X size={14} color={isSuccess ? '#15803D' : '#B91C1C'} />
+      <Icon size={18} color={color} />
+      <Text style={[styles.text, { color }]}>{msg}</Text>
+      <Pressable
+        onPress={onClose}
+        hitSlop={14}
+        accessibilityRole="button"
+        accessibilityLabel="Dismiss message"
+      >
+        <X size={16} color={color} />
       </Pressable>
     </View>
   );
@@ -33,19 +32,22 @@ export default function Toast({ msg, type = 'success', onClose }) {
 const styles = StyleSheet.create({
   wrap: {
     position: 'absolute',
-    bottom: 24,
+    bottom: 8,
     left: 16,
     right: 16,
+    maxWidth: 528,
+    alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
+    gap: 10,
+    minHeight: 52,
+    paddingHorizontal: 18,
     paddingVertical: 12,
-    borderRadius: 14,
+    borderRadius: 999,
     borderWidth: 1,
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOpacity: 0.12,
+    elevation: 3,
+    shadowColor: '#0F172A',
+    shadowOpacity: 0.06,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 4 },
   },

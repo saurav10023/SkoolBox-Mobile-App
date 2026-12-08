@@ -1,5 +1,5 @@
 // src/admin/StockModal.jsx
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Check, PackageSearch, X } from 'lucide-react-native';
+import { AlertCircle, Check, X } from 'lucide-react-native';
 import API, { getErrorMessage } from '@/api/axios';
 
 export default function StockModal({ product, onClose, showToast, onSave }) {
@@ -22,9 +22,14 @@ export default function StockModal({ product, onClose, showToast, onSave }) {
   );
   const [loadingSize, setLoadingSize] = useState(null);
   const [savedSize, setSavedSize] = useState(null);
+  const [error, setError] = useState('');
+  const timerRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(timerRef.current), []);
 
   const handleUpdate = async (size, stock) => {
     setLoadingSize(size);
+    setError('');
     try {
       await API.patch(`/api/v1/products/${product._id}/stock`, {
         size,
@@ -32,10 +37,11 @@ export default function StockModal({ product, onClose, showToast, onSave }) {
       });
       showToast(`Stock updated for size ${size}`, 'success');
       setSavedSize(size);
-      setTimeout(() => setSavedSize(null), 1500);
+      clearTimeout(timerRef.current);
+      timerRef.current = setTimeout(() => setSavedSize(null), 1500);
       onSave();
     } catch (err) {
-      showToast(getErrorMessage(err, 'Failed to update stock'), 'error');
+      setError(getErrorMessage(err, 'Failed to update stock'));
     } finally {
       setLoadingSize(null);
     }
@@ -52,26 +58,24 @@ export default function StockModal({ product, onClose, showToast, onSave }) {
       <KeyboardAvoidingView behavior="padding" style={styles.backdrop}>
         <View style={[styles.sheet, { marginTop: insets.top + 16 }]}>
           <View style={styles.header}>
-            <View style={styles.headerLeft}>
-              <View style={styles.iconChip}>
-                <PackageSearch size={16} color="#1D4ED8" />
-              </View>
-              <View style={styles.flex1}>
-                <View style={styles.pill}>
-                  <View style={styles.dot} />
-                  <Text style={styles.pillText}>Stock</Text>
-                </View>
-                <Text style={styles.title} numberOfLines={1}>
-                  {product.name}
-                </Text>
-              </View>
+            <View style={styles.flex1}>
+              <Text style={styles.title}>Update stock</Text>
+              <Text style={styles.subtitle} numberOfLines={1}>
+                {product.name}
+              </Text>
             </View>
-            <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={8}>
+            <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={4} accessibilityLabel="Close">
               <X size={18} color="#4B5563" />
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={styles.body}>
+          <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+            {!!error && (
+              <View style={styles.formError} accessibilityRole="alert">
+                <AlertCircle size={16} color="#DC2626" />
+                <Text style={styles.formErrorText}>{error}</Text>
+              </View>
+            )}
             <View style={styles.colsHeader}>
               <Text style={[styles.colText, { width: 54 }]}>Size</Text>
               <Text style={[styles.colText, { flex: 1 }]}>Stock</Text>
@@ -97,8 +101,9 @@ export default function StockModal({ product, onClose, showToast, onSave }) {
                   />
                   <Pressable
                     onPress={() => handleUpdate(s.size, s.stock)}
-                    disabled={loadingSize === s.size}
-                    style={[styles.saveBtn, loadingSize === s.size && styles.disabled]}
+                    disabled={loadingSize !== null || s.stock === ''}
+                    style={[styles.saveBtn, s.stock === '' && styles.disabled]}
+                    accessibilityLabel={`Save stock for size ${s.size}`}
                   >
                     {loadingSize === s.size ? (
                       <ActivityIndicator size="small" color="#fff" />
@@ -125,10 +130,13 @@ export default function StockModal({ product, onClose, showToast, onSave }) {
 }
 
 const styles = StyleSheet.create({
+  subtitle: { fontSize: 12, color: '#6B7280' },
+  formError: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2' },
+  formErrorText: { flex: 1, fontSize: 13, fontWeight: '600', color: '#DC2626' },
   flex1: { flex: 1 },
   disabled: { opacity: 0.6 },
   backdrop: { flex: 1, backgroundColor: 'rgba(17,24,39,0.45)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '80%' },
+  sheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '80%' },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -137,72 +145,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#EEF2F8',
+    borderBottomColor: '#EEF2F7',
   },
-  headerLeft: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
-  iconChip: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    backgroundColor: 'rgba(37,99,235,0.14)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pill: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    marginBottom: 4,
-  },
-  dot: { width: 5, height: 5, borderRadius: 3, backgroundColor: '#2563EB' },
-  pillText: { fontSize: 10, fontWeight: '700', color: '#1D4ED8', textTransform: 'uppercase' },
-  title: { fontSize: 15, fontWeight: '900', color: '#111827' },
-  closeBtn: { padding: 6, borderRadius: 8, backgroundColor: '#F3F4F6' },
+  title: { fontSize: 20, fontWeight: '800', letterSpacing: -0.3, color: '#111827' },
+  closeBtn: { width: 40, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9' },
 
   body: { padding: 18, gap: 10 },
   colsHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 4 },
-  colText: { fontSize: 10, fontWeight: '700', color: '#9CA3AF', textTransform: 'uppercase' },
+  colText: { fontSize: 12, fontWeight: '600', color: '#6B7280' },
   listGap: { gap: 10 },
-  stockRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 10,
-    borderRadius: 12,
-    backgroundColor: '#F8FAFF',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-  },
-  sizeLabel: { width: 54, fontSize: 12, fontWeight: '700', color: '#374151', textTransform: 'uppercase' },
-  stockInput: {
-    flex: 1,
-    height: 38,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    fontSize: 14,
-    color: '#1F2937',
-  },
-  saveBtn: {
-    width: 72,
-    height: 38,
-    borderRadius: 8,
-    backgroundColor: '#2563EB',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  stockRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 16, backgroundColor: '#F8FAFC' },
+  sizeLabel: { width: 54, fontSize: 14, fontWeight: '700', color: '#111827' },
+  stockInput: { flex: 1, height: 44, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, paddingHorizontal: 12, fontSize: 14, color: '#1F2937' },
+  saveBtn: { width: 76, height: 44, borderRadius: 999, backgroundColor: '#2563EB', alignItems: 'center', justifyContent: 'center' },
   saveText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
 
-  footer: { padding: 16, borderTopWidth: 1, borderTopColor: '#EEF2F8' },
-  closeFooterBtn: { paddingVertical: 12, borderRadius: 12, backgroundColor: '#F3F4F6', alignItems: 'center' },
-  closeFooterText: { fontSize: 14, fontWeight: '700', color: '#4B5563' },
+  footer: { padding: 16, borderTopWidth: 1, borderTopColor: '#EEF2F7' },
+  closeFooterBtn: { minHeight: 48, borderRadius: 999, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
+  closeFooterText: { fontSize: 14, fontWeight: '700', color: '#374151' },
 });

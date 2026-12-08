@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   KeyboardAvoidingView,
   Pressable,
@@ -29,8 +30,8 @@ import {
   Pencil,
   Phone,
   Plus,
+  ShieldCheck,
   ShoppingBag,
-  Star,
   Trash2,
   Truck,
   User,
@@ -45,7 +46,7 @@ import Pulse from '@/components/Pulse';
 import Reveal from '@/components/Reveal';
 
 const BLUE = '#2563EB';
-const BLUE_DARK = '#1D4ED8';
+const PURPLE = '#7E22CE';
 
 const STATUS_STYLES = {
   placed: { bg: '#DBEAFE', text: '#1D4ED8', Icon: Clock, label: 'Placed' },
@@ -318,10 +319,8 @@ export default function ProfileScreen() {
   if (!user) {
     return (
       <View style={[styles.page, styles.guestWrap]}>
-        <View style={[styles.blob, styles.blob1]} pointerEvents="none" />
-        <View style={[styles.blob, styles.blob2]} pointerEvents="none" />
         <View style={styles.guestCard}>
-          <ShoppingBag size={40} color="#60A5FA" />
+          <ShoppingBag size={36} color={BLUE} />
           <Text style={styles.guestText}>Please log in to view your profile.</Text>
           <Pressable
             onPress={() => navigation.navigate('Login')}
@@ -336,9 +335,6 @@ export default function ProfileScreen() {
 
   return (
     <View style={styles.page}>
-      <View style={[styles.blob, styles.blob1]} pointerEvents="none" />
-      <View style={[styles.blob, styles.blob2]} pointerEvents="none" />
-
       <KeyboardAvoidingView behavior="padding" style={styles.flex1}>
         <ScrollView
           ref={scrollRef}
@@ -350,88 +346,55 @@ export default function ProfileScreen() {
         {/* ── Profile Card ── */}
         <Reveal>
           <View style={styles.glassCard}>
-            <View style={styles.banner} />
-
             <View style={styles.cardBody}>
-              {/* Avatar + Edit Button */}
-              <View style={styles.avatarRow}>
-                <View style={styles.avatarWrap}>
-                  <View style={styles.avatarBox}>
+              <View style={styles.identity}>
+                <View>
+                  <View style={[styles.avatarBox, user.role === 'admin' && styles.avatarAdmin]}>
                     {avatarLoading ? (
-                      <ActivityIndicator size="small" color={BLUE} />
+                      <ActivityIndicator size="small" color="#fff" />
                     ) : user.avatar ? (
                       <Image source={{ uri: user.avatar }} style={styles.avatarImg} />
                     ) : (
-                      <User size={32} color="#93C5FD" />
+                      <Text style={styles.initial}>{(user.username || 'U').charAt(0).toUpperCase()}</Text>
                     )}
                   </View>
                   <Pressable
                     onPress={handleAvatarPress}
                     disabled={avatarLoading}
+                    hitSlop={10}
                     style={[styles.cameraBtn, avatarLoading && styles.disabled]}
                     accessibilityLabel="Update avatar"
                   >
-                    <Camera size={12} color="#fff" />
+                    <Camera size={13} color="#374151" />
                   </Pressable>
                 </View>
-
-                {!isEditing ? (
+                <View style={styles.flex1}>
+                  <Text style={styles.username} numberOfLines={1}>{user.username}</Text>
+                  <Text style={styles.subText} numberOfLines={1}>
+                    {user.role === 'admin' ? 'Admin account' : 'My account'}
+                  </Text>
+                </View>
+                {!isEditing && (
                   <Pressable
                     onPress={handleEditStart}
                     style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
                   >
-                    <Pencil size={13} color={BLUE_DARK} />
-                    <Text style={styles.secondaryBtnText}>Edit Profile</Text>
+                    <Pencil size={13} color={BLUE} />
+                    <Text style={styles.secondaryBtnText}>Edit</Text>
                   </Pressable>
-                ) : (
-                  <View style={styles.editActions}>
-                    <Pressable
-                      onPress={handleEditCancel}
-                      style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
-                    >
-                      <X size={13} color="#4B5563" />
-                      <Text style={[styles.secondaryBtnText, { color: '#4B5563' }]}>Cancel</Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={handleEditSave}
-                      disabled={editLoading}
-                      style={({ pressed }) => [
-                        styles.primaryBtnSm,
-                        editLoading && styles.disabled,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      {editLoading ? (
-                        <ActivityIndicator size="small" color="#fff" />
-                      ) : (
-                        <Check size={13} color="#fff" />
-                      )}
-                      <Text style={styles.primaryBtnText}>
-                        {editLoading ? 'Saving...' : 'Save'}
-                      </Text>
-                    </Pressable>
-                  </View>
                 )}
               </View>
 
-              {/* Eyebrow + Name + Role */}
-              <View style={styles.identityBlock}>
-                <View style={styles.pill}>
-                  <View style={styles.pillDot} />
-                  <Text style={styles.pillText}>Account</Text>
-                </View>
-                <View style={styles.nameRow}>
-                  <Text style={styles.username}>{user.username}</Text>
-                  {user.role === 'admin' && (
-                    <Pressable
-                      onPress={() => navigation.navigate('Admin')}
-                      style={styles.adminBadge}
-                    >
-                      <Text style={styles.adminBadgeText}>Admin Dashboard →</Text>
-                    </Pressable>
-                  )}
-                </View>
-              </View>
+              {user.role === 'admin' && (
+                <Pressable
+                  onPress={() => navigation.navigate('Admin')}
+                  style={({ pressed }) => [styles.adminRow, pressed && styles.pressed]}
+                >
+                  <ShieldCheck size={18} color={PURPLE} />
+                  <Text style={styles.adminText}>Admin dashboard</Text>
+                  <ChevronRight size={16} color={PURPLE} />
+                </Pressable>
+              )}
 
               {/* Feedback messages */}
               {!!editError && (
@@ -532,6 +495,35 @@ export default function ProfileScreen() {
                   </View>
                 )}
               </View>
+
+              {isEditing && (
+                <View style={styles.editActions}>
+                  <Pressable
+                    onPress={handleEditCancel}
+                    style={({ pressed }) => [styles.cancelBtn, pressed && styles.pressed]}
+                  >
+                    <X size={15} color="#374151" />
+                    <Text style={styles.cancelText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={handleEditSave}
+                    disabled={editLoading}
+                    style={({ pressed }) => [
+                      styles.primaryBtn,
+                      styles.flex1,
+                      editLoading && styles.disabled,
+                      pressed && styles.pressed,
+                    ]}
+                  >
+                    {editLoading ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <Check size={15} color="#fff" />
+                    )}
+                    <Text style={styles.primaryBtnText}>{editLoading ? 'Saving...' : 'Save'}</Text>
+                  </Pressable>
+                </View>
+              )}
 
               {/* Change Password */}
               <View style={styles.passwordToggleWrap}>
@@ -658,18 +650,7 @@ export default function ProfileScreen() {
         <Reveal delay={100}>
           <View style={styles.glassCard}>
             <View style={styles.sectionHeader}>
-              <View>
-                <View style={[styles.pill, { marginBottom: 8 }]}>
-                  <View style={styles.pillDot} />
-                  <Text style={styles.pillText}>Addresses</Text>
-                </View>
-                <View style={styles.sectionTitleRow}>
-                  <View style={styles.iconChipMd}>
-                    <MapPin size={14} color={BLUE} />
-                  </View>
-                  <Text style={styles.sectionTitle}>Saved Addresses</Text>
-                </View>
-              </View>
+              <Text style={styles.sectionTitle}>Saved addresses</Text>
 
               {addresses.length < 5 && (
                 <Pressable
@@ -680,7 +661,7 @@ export default function ProfileScreen() {
                   }}
                   style={({ pressed }) => [styles.secondaryBtn, pressed && styles.pressed]}
                 >
-                  <Plus size={13} color={BLUE_DARK} />
+                  <Plus size={13} color={BLUE} />
                   <Text style={styles.secondaryBtnText}>{showAddForm ? 'Cancel' : 'Add New'}</Text>
                 </Pressable>
               )}
@@ -775,7 +756,7 @@ export default function ProfileScreen() {
                 </View>
               ) : addresses.length === 0 && !showAddForm ? (
                 <View style={styles.emptyBox}>
-                  <MapPin size={32} color="#BFDBFE" />
+                  <MapPin size={28} color="#9CA3AF" />
                   <Text style={styles.emptyTitle}>No saved addresses</Text>
                   <Pressable onPress={() => setShowAddForm(true)}>
                     <Text style={styles.emptyAction}>Add your first address</Text>
@@ -797,7 +778,6 @@ export default function ProfileScreen() {
                             <Text style={styles.addressName}>{addr.name}</Text>
                             {addr.isDefault && (
                               <View style={styles.defaultPill}>
-                                <Star size={10} color={BLUE_DARK} fill={BLUE_DARK} />
                                 <Text style={styles.defaultPillText}>Default</Text>
                               </View>
                             )}
@@ -808,7 +788,12 @@ export default function ProfileScreen() {
                       </View>
 
                       <Pressable
-                        onPress={() => handleDeleteAddress(addr._id)}
+                        onPress={() =>
+                          Alert.alert('Delete address?', addr.name, [
+                            { text: 'Cancel', style: 'cancel' },
+                            { text: 'Delete', style: 'destructive', onPress: () => handleDeleteAddress(addr._id) },
+                          ])
+                        }
                         disabled={deletingId === addr._id}
                         hitSlop={8}
                         style={styles.deleteBtn}
@@ -817,7 +802,7 @@ export default function ProfileScreen() {
                         {deletingId === addr._id ? (
                           <ActivityIndicator size="small" color="#EF4444" />
                         ) : (
-                          <Trash2 size={14} color="#D1D5DB" />
+                          <Trash2 size={16} color="#9CA3AF" />
                         )}
                       </Pressable>
                     </View>
@@ -836,18 +821,7 @@ export default function ProfileScreen() {
         <Reveal delay={200}>
           <View style={styles.glassCard}>
             <View style={styles.sectionHeader}>
-              <View>
-                <View style={[styles.pill, { marginBottom: 8 }]}>
-                  <View style={styles.pillDot} />
-                  <Text style={styles.pillText}>Orders</Text>
-                </View>
-                <View style={styles.sectionTitleRow}>
-                  <View style={styles.iconChipMd}>
-                    <Package size={14} color={BLUE} />
-                  </View>
-                  <Text style={styles.sectionTitle}>My Orders</Text>
-                </View>
-              </View>
+              <Text style={styles.sectionTitle}>My orders</Text>
 
               {orders.length > 0 && (
                 <Text style={styles.orderCount}>
@@ -870,7 +844,7 @@ export default function ProfileScreen() {
                 </View>
               ) : orders.length === 0 ? (
                 <View style={styles.emptyBox}>
-                  <ShoppingBag size={36} color="#BFDBFE" />
+                  <ShoppingBag size={28} color="#9CA3AF" />
                   <Text style={styles.emptyTitle}>No orders yet</Text>
                   <Pressable
                     onPress={() => navigation.navigate('Home')}
@@ -930,7 +904,7 @@ export default function ProfileScreen() {
 
                         <View style={styles.orderRight}>
                           <Text style={styles.orderTotal}>₹{order.totalAmount}</Text>
-                          <ChevronRight size={16} color="#93C5FD" />
+                          <ChevronRight size={16} color="#9CA3AF" />
                         </View>
                       </Pressable>
                     );
@@ -952,380 +926,153 @@ export default function ProfileScreen() {
   );
 }
 
+const row = { flexDirection: 'row', alignItems: 'center' };
+const button = { ...row, justifyContent: 'center', gap: 6, minHeight: 44, paddingHorizontal: 20, borderRadius: 999 };
+const box = { borderRadius: 12, backgroundColor: '#F8FAFC' };
+
 const styles = StyleSheet.create({
   flex1: { flex: 1 },
-  page: { flex: 1, backgroundColor: '#EFF6FF' },
-  blob: { position: 'absolute', borderRadius: 999 },
-  blob1: {
-    width: 320,
-    height: 320,
-    top: -120,
-    left: -100,
-    backgroundColor: 'rgba(37,99,235,0.14)',
-  },
-  blob2: {
-    width: 300,
-    height: 300,
-    bottom: -100,
-    right: -90,
-    backgroundColor: 'rgba(59,130,246,0.12)',
-  },
+  page: { flex: 1, backgroundColor: '#F8FAFC' },
   scrollOuter: { flexGrow: 1 },
-  scrollContent: { flex: 1, padding: 16, paddingBottom: 24, gap: 16 },
+  scrollContent: { flex: 1, padding: 16, gap: 12 },
+  pressed: { opacity: 0.8, transform: [{ scale: 0.98 }] },
+  disabled: { opacity: 0.55 },
 
-  /* guest state */
   guestWrap: { alignItems: 'center', justifyContent: 'center', padding: 24 },
-  guestCard: {
-    alignItems: 'center',
-    gap: 14,
-    paddingHorizontal: 32,
-    paddingVertical: 36,
-    borderRadius: 24,
-    backgroundColor: 'rgba(255,255,255,0.85)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.9)',
-    shadowColor: BLUE,
-    shadowOpacity: 0.16,
-    shadowRadius: 20,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 4,
-  },
-  guestText: { fontSize: 15, fontWeight: '500', color: '#4B5563', textAlign: 'center' },
+  guestCard: { alignItems: 'center', gap: 14 },
+  guestText: { fontSize: 14, color: '#6B7280', textAlign: 'center' },
 
-  /* glass card */
-  glassCard: {
-    borderRadius: 24,
-    backgroundColor: 'rgba(255,255,255,0.84)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.95)',
-    overflow: 'hidden',
-    shadowColor: BLUE,
-    shadowOpacity: 0.14,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 4,
-  },
-  banner: { height: 88, backgroundColor: BLUE },
-  cardBody: { paddingHorizontal: 18, paddingBottom: 20 },
+  glassCard: { borderRadius: 16, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7' },
+  cardBody: { padding: 16, gap: 12 },
 
-  avatarRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    marginTop: -40,
-    marginBottom: 16,
-  },
-  avatarWrap: { position: 'relative' },
+  identity: { ...row, gap: 12 },
   avatarBox: {
-    width: 80,
-    height: 80,
-    borderRadius: 20,
-    borderWidth: 4,
-    borderColor: 'rgba(255,255,255,0.95)',
-    backgroundColor: '#EFF6FF',
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden',
+    backgroundColor: BLUE,
+    borderWidth: 2,
+    borderColor: BLUE,
   },
+  avatarAdmin: { backgroundColor: PURPLE, borderColor: PURPLE },
   avatarImg: { width: '100%', height: '100%' },
+  initial: { fontSize: 24, fontWeight: '700', color: '#FFFFFF' },
   cameraBtn: {
     position: 'absolute',
     right: -4,
-    bottom: -4,
+    bottom: -2,
     width: 26,
     height: 26,
     borderRadius: 13,
-    backgroundColor: BLUE,
-    borderWidth: 2,
-    borderColor: '#fff',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-
-  editActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  identityBlock: { marginBottom: 16 },
-
-  pill: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(255,255,255,0.8)',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#DBEAFE',
-    marginBottom: 10,
+    borderColor: '#EEF2F7',
   },
-  pillDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: BLUE },
-  pillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.7,
-    textTransform: 'uppercase',
-    color: BLUE_DARK,
-  },
+  username: { fontSize: 20, fontWeight: '800', color: '#111827', letterSpacing: -0.3, textTransform: 'capitalize' },
+  subText: { marginTop: 2, fontSize: 12, color: '#6B7280' },
+  adminRow: { ...row, gap: 10, minHeight: 46, paddingHorizontal: 12, borderRadius: 12, backgroundColor: '#FAF5FF' },
+  adminText: { flex: 1, fontSize: 14, fontWeight: '600', color: PURPLE },
 
-  nameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  username: {
-    fontSize: 21,
-    fontWeight: '800',
-    color: '#111827',
-    textTransform: 'capitalize',
-  },
-  adminBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: '#F3E8FF',
-    borderWidth: 1,
-    borderColor: '#E9D5FF',
-  },
-  adminBadgeText: { fontSize: 11, fontWeight: '700', color: '#7E22CE' },
+  feedbackTile: { ...row, ...box, gap: 8, padding: 12 },
+  feedbackText: { flex: 1, fontSize: 13, fontWeight: '500' },
 
-  feedbackTile: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-    marginBottom: 12,
-  },
-  feedbackText: { fontSize: 13, fontWeight: '500', flex: 1 },
-
-  infoGrid: { gap: 10 },
-  tile: {
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    backgroundColor: 'rgba(248,250,255,0.85)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-  },
-  tileHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 },
-  tileLabel: { fontSize: 12, fontWeight: '600', color: '#6B7280' },
-  tileValue: { fontSize: 14, fontWeight: '700', color: '#1F2937' },
-
-  iconChipSm: {
-    width: 24,
-    height: 24,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(37,99,235,0.12)',
-  },
-  iconChipMd: {
-    width: 28,
-    height: 28,
-    borderRadius: 9,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(37,99,235,0.12)',
-  },
-  iconChipLg: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(37,99,235,0.12)',
-  },
+  infoGrid: { gap: 8 },
+  tile: { ...box, padding: 12 },
+  tileHeader: { ...row, gap: 8, marginBottom: 4 },
+  tileLabel: { fontSize: 12, color: '#6B7280' },
+  tileValue: { fontSize: 14, fontWeight: '600', color: '#111827' },
+  iconChipSm: { width: 16, alignItems: 'center' },
+  iconChipLg: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: '#EFF6FF' },
 
   input: {
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    borderRadius: 10,
+    minHeight: 44,
     paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#1F2937',
-  },
-  inputError: { borderColor: '#FCA5A5' },
-  textArea: { minHeight: 76, fontWeight: '500' },
-  hintText: { fontSize: 12, marginTop: 4, marginLeft: 2 },
-
-  /* password */
-  passwordToggleWrap: { marginTop: 14 },
-  passwordToggleBtn: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+    paddingVertical: 8,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.85)',
+    backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#E5EDFB',
+    borderColor: '#E5E7EB',
+    fontSize: 14,
+    color: '#111827',
   },
-  passwordToggleText: { fontSize: 12, fontWeight: '700', color: '#4B5563' },
-  formTile: { marginTop: 10, gap: 10 },
-  formTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  formTitle: { fontSize: 12, fontWeight: '700', color: '#374151' },
-  passwordField: { position: 'relative', justifyContent: 'center' },
-  passwordInput: { paddingRight: 38, fontWeight: '500' },
+  inputError: { borderColor: '#DC2626' },
+  textArea: { minHeight: 80 },
+  hintText: { fontSize: 12, marginTop: 4 },
+
+  editActions: { flexDirection: 'row', gap: 10 },
+  cancelBtn: { ...button, backgroundColor: '#F1F5F9' },
+  cancelText: { fontSize: 14, fontWeight: '700', color: '#374151' },
+
+  passwordToggleWrap: {},
+  passwordToggleBtn: { ...row, gap: 10, minHeight: 44, paddingHorizontal: 4 },
+  passwordToggleText: { fontSize: 14, fontWeight: '600', color: '#374151' },
+  formTile: { marginTop: 4, gap: 10 },
+  formTitleRow: { ...row, gap: 6 },
+  formTitle: { fontSize: 13, fontWeight: '700', color: '#111827' },
+  passwordField: { justifyContent: 'center' },
+  passwordInput: { paddingRight: 40 },
   eyeBtn: { position: 'absolute', right: 12 },
 
-  inlineError: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 10,
-    backgroundColor: '#FEF2F2',
-    borderWidth: 1,
-    borderColor: '#FECACA',
-  },
-  inlineErrorText: { fontSize: 12, color: '#DC2626', flex: 1 },
+  inlineError: { ...row, gap: 8, padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2' },
+  inlineErrorText: { flex: 1, fontSize: 13, color: '#DC2626' },
 
-  /* buttons */
-  primaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-    paddingHorizontal: 20,
-    paddingVertical: 11,
-    borderRadius: 12,
-    backgroundColor: BLUE,
-  },
-  primaryBtnSm: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: BLUE,
-  },
-  primaryBtnFull: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: BLUE,
-  },
-  primaryBtnText: { color: '#fff', fontSize: 13, fontWeight: '700' },
-  secondaryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-  },
-  secondaryBtnText: { fontSize: 12, fontWeight: '700', color: BLUE_DARK },
-  pressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
-  disabled: { opacity: 0.55 },
+  primaryBtn: { ...button, backgroundColor: BLUE },
+  primaryBtnSm: { ...button, backgroundColor: BLUE },
+  primaryBtnFull: { ...button, backgroundColor: BLUE },
+  primaryBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
+  secondaryBtn: { ...row, gap: 6, minHeight: 36, paddingHorizontal: 14, borderRadius: 999, backgroundColor: '#EFF6FF' },
+  secondaryBtnText: { fontSize: 13, fontWeight: '700', color: BLUE },
 
-  /* sections */
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#EEF2F8',
-  },
-  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  sectionTitle: { fontSize: 16, fontWeight: '800', color: '#111827' },
-  sectionBody: { padding: 16, gap: 12 },
+  sectionHeader: { ...row, justifyContent: 'space-between', gap: 12, paddingHorizontal: 16, paddingTop: 14 },
+  sectionTitle: { fontSize: 16, fontWeight: '800', color: '#111827', letterSpacing: -0.3 },
+  sectionBody: { padding: 16, paddingTop: 12, gap: 12 },
 
-  /* checkbox */
-  checkboxRow: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start' },
+  checkboxRow: { ...row, gap: 8, minHeight: 36, alignSelf: 'flex-start' },
   checkbox: {
-    width: 18,
-    height: 18,
-    borderRadius: 5,
+    width: 20,
+    height: 20,
+    borderRadius: 6,
     borderWidth: 1.5,
-    borderColor: '#93C5FD',
-    backgroundColor: '#fff',
+    borderColor: '#D1D5DB',
+    backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
   },
   checkboxChecked: { backgroundColor: BLUE, borderColor: BLUE },
-  checkboxLabel: { fontSize: 12, fontWeight: '600', color: '#4B5563' },
+  checkboxLabel: { fontSize: 13, color: '#374151' },
 
-  /* lists & skeletons */
-  listGap: { gap: 10 },
-  skeletonRow: { height: 76, borderRadius: 14 },
-  emptyBox: { alignItems: 'center', paddingVertical: 28, gap: 8 },
-  emptyTitle: { fontSize: 14, fontWeight: '500', color: '#9CA3AF' },
-  emptyAction: { fontSize: 12, fontWeight: '700', color: BLUE_DARK },
+  listGap: { gap: 8 },
+  skeletonRow: { height: 72, borderRadius: 12 },
+  emptyBox: { alignItems: 'center', paddingVertical: 20, gap: 8 },
+  emptyTitle: { fontSize: 13, color: '#6B7280' },
+  emptyAction: { fontSize: 13, fontWeight: '700', color: BLUE },
 
-  /* addresses */
-  addressCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 10,
-    padding: 14,
-    borderRadius: 14,
-    backgroundColor: 'rgba(248,250,255,0.85)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-  },
-  addressCardDefault: { backgroundColor: 'rgba(239,246,255,0.9)', borderColor: '#BFDBFE' },
+  addressCard: { ...box, flexDirection: 'row', gap: 10, padding: 12, borderWidth: 1, borderColor: 'transparent' },
+  addressCardDefault: { borderColor: '#BFDBFE', backgroundColor: '#EFF6FF' },
   addressLeft: { flex: 1, flexDirection: 'row', gap: 10 },
-  addressNameRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  addressName: { fontSize: 14, fontWeight: '700', color: '#1F2937' },
-  defaultPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 999,
-    backgroundColor: '#DBEAFE',
-  },
-  defaultPillText: { fontSize: 10, fontWeight: '700', color: BLUE_DARK },
-  addressPhone: { fontSize: 12, color: '#6B7280', marginTop: 2 },
-  addressFull: { fontSize: 12, color: '#4B5563', marginTop: 4, lineHeight: 18 },
-  deleteBtn: { padding: 6, borderRadius: 8 },
-  limitNote: { fontSize: 12, textAlign: 'center', color: '#9CA3AF', marginTop: 2 },
+  addressNameRow: { ...row, flexWrap: 'wrap', gap: 8 },
+  addressName: { fontSize: 14, fontWeight: '700', color: '#111827' },
+  defaultPill: { paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: BLUE },
+  defaultPillText: { fontSize: 10, fontWeight: '700', color: '#FFFFFF' },
+  addressPhone: { marginTop: 2, fontSize: 12, color: '#6B7280' },
+  addressFull: { marginTop: 4, fontSize: 12, lineHeight: 18, color: '#374151' },
+  deleteBtn: { padding: 6 },
+  limitNote: { fontSize: 12, textAlign: 'center', color: '#6B7280' },
 
-  /* orders */
-  orderCount: { fontSize: 12, fontWeight: '600', color: '#9CA3AF' },
-  orderCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    padding: 14,
-    borderRadius: 14,
-    backgroundColor: 'rgba(248,250,255,0.85)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-  },
-  orderPressed: { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' },
-  orderTopRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
-  orderNum: { fontSize: 14, fontWeight: '700', color: '#1F2937' },
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 999,
-  },
+  orderCount: { fontSize: 12, color: '#6B7280' },
+  orderCard: { ...box, ...row, gap: 12, padding: 12 },
+  orderPressed: { backgroundColor: '#EFF6FF' },
+  orderTopRow: { ...row, flexWrap: 'wrap', gap: 6 },
+  orderNum: { fontSize: 14, fontWeight: '700', color: '#111827' },
+  statusBadge: { ...row, gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
   statusText: { fontSize: 11, fontWeight: '700' },
-  orderMetaRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 6, flexWrap: 'wrap' },
-  orderMeta: { fontSize: 12, color: '#9CA3AF' },
-  orderRight: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  orderTotal: { fontSize: 14, fontWeight: '900', color: '#111827' },
+  orderMetaRow: { ...row, flexWrap: 'wrap', gap: 6, marginTop: 6 },
+  orderMeta: { fontSize: 12, color: '#6B7280' },
+  orderRight: { ...row, gap: 6 },
+  orderTotal: { fontSize: 14, fontWeight: '800', color: '#111827' },
 });

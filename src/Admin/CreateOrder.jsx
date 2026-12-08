@@ -18,9 +18,7 @@ import {
   Minus,
   Package,
   Plus,
-  Settings2,
-  ShoppingBag,
-  User,
+  Search,
   X,
 } from 'lucide-react-native';
 import API, { getErrorMessage } from '@/api/axios';
@@ -31,8 +29,8 @@ const PAYMENT_OPTS = [
   { v: 'pending', l: 'Pending' },
   { v: 'paid', l: 'Paid' },
   { v: 'failed', l: 'Failed' },
-  { v: 'refund_initiated', l: 'Refund Initiated' },
-  { v: 'refund_completed', l: 'Refund Completed' },
+  { v: 'refund_initiated', l: 'Refund initiated' },
+  { v: 'refund_completed', l: 'Refund completed' },
 ];
 
 export default function CreateOrder({ showToast }) {
@@ -59,6 +57,7 @@ export default function CreateOrder({ showToast }) {
   const [paymentMethod, setPaymentMethod] = useState('cod');
   const [paymentStatus, setPaymentStatus] = useState('pending');
   const [submitting, setSubmitting] = useState(false);
+  const [productQuery, setProductQuery] = useState('');
 
   const fetchProducts = useCallback(async () => {
     try {
@@ -130,6 +129,10 @@ export default function CreateOrder({ showToast }) {
   const removeItem = index => setOrderItems(prev => prev.filter((_, i) => i !== index));
   const totalAmount = orderItems.reduce((sum, i) => sum + i.price * i.quantity, 0);
 
+  const matchingProducts = products.filter(p =>
+    `${p.name} ${p.category}`.toLowerCase().includes(productQuery.trim().toLowerCase()),
+  );
+
   const resetForm = () => {
     setCustomer({
       customerName: '',
@@ -200,7 +203,7 @@ export default function CreateOrder({ showToast }) {
     return (
       <View style={styles.sectionGap}>
         {[1, 2, 3].map(i => (
-          <Pulse key={i} style={{ height: 90, borderRadius: 20 }} />
+          <Pulse key={i} style={{ height: 90, borderRadius: 22 }} />
         ))}
       </View>
     );
@@ -211,25 +214,21 @@ export default function CreateOrder({ showToast }) {
       {/* Step 1: Customer details */}
       <View style={styles.card}>
         <View style={styles.stepHeader}>
-          <View style={styles.iconChip}>
-            <User size={15} color="#1D4ED8" />
+          <View style={styles.stepNumber}>
+            <Text style={styles.stepNumberText}>1</Text>
           </View>
-          <View style={styles.stepPill}>
-            <View style={styles.stepDot} />
-            <Text style={styles.stepPillText}>Step 1</Text>
-          </View>
-          <Text style={styles.cardTitle}>Customer Details</Text>
+          <Text style={styles.cardTitle}>Customer details</Text>
         </View>
 
         <View style={styles.formGap}>
-          <Text style={styles.label}>Customer Name *</Text>
+          <Text style={styles.label}>Customer name *</Text>
           <TextInput
             value={customer.customerName}
             onChangeText={customerName => setCustomer(prev => ({ ...prev, customerName }))}
             style={styles.input}
           />
 
-          <Text style={styles.label}>Mobile Number *</Text>
+          <Text style={styles.label}>Mobile number *</Text>
           <TextInput
             value={customer.mobileNumber}
             keyboardType="phone-pad"
@@ -246,7 +245,7 @@ export default function CreateOrder({ showToast }) {
             <Text
               style={[
                 styles.hint,
-                { color: isMobileValid ? '#16A34A' : '#9CA3AF' },
+                { color: isMobileValid ? '#15803D' : '#6B7280' },
               ]}
             >
               {customer.mobileNumber.length}/10 {isMobileValid ? '✓' : ''}
@@ -271,7 +270,7 @@ export default function CreateOrder({ showToast }) {
             style={styles.input}
           />
 
-          <Text style={styles.label}>Delivery Address *</Text>
+          <Text style={styles.label}>Delivery address *</Text>
           <TextInput
             multiline
             numberOfLines={2}
@@ -301,14 +300,10 @@ export default function CreateOrder({ showToast }) {
       {/* Step 2: Add products */}
       <View style={styles.card}>
         <View style={styles.stepHeader}>
-          <View style={styles.iconChip}>
-            <ShoppingBag size={15} color="#1D4ED8" />
+          <View style={styles.stepNumber}>
+            <Text style={styles.stepNumberText}>2</Text>
           </View>
-          <View style={styles.stepPill}>
-            <View style={styles.stepDot} />
-            <Text style={styles.stepPillText}>Step 2</Text>
-          </View>
-          <Text style={styles.cardTitle}>Add Products</Text>
+          <Text style={styles.cardTitle}>Add products</Text>
         </View>
 
         {products.length === 0 ? (
@@ -356,19 +351,40 @@ export default function CreateOrder({ showToast }) {
               </View>
             )}
 
+            <Text style={styles.label}>Quantity</Text>
             <View style={styles.qtyAddRow}>
-              <View style={styles.qtyCol}>
-                <Text style={styles.label}>Qty</Text>
+              <View style={styles.stepper}>
+                <Pressable
+                  onPress={() => setQuantity(q => String(Math.max(1, (Number(q) || 1) - 1)))}
+                  style={styles.qtySmBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Decrease quantity"
+                >
+                  <Minus size={16} color="#374151" />
+                </Pressable>
                 <TextInput
                   keyboardType="number-pad"
                   value={quantity}
                   onChangeText={t => setQuantity(t.replace(/\D/g, ''))}
-                  style={styles.input}
+                  accessibilityLabel="Quantity"
+                  style={styles.stepperInput}
                 />
+                <Pressable
+                  onPress={() => setQuantity(q => String((Number(q) || 0) + 1))}
+                  style={styles.qtySmBtn}
+                  accessibilityRole="button"
+                  accessibilityLabel="Increase quantity"
+                >
+                  <Plus size={16} color="#374151" />
+                </Pressable>
               </View>
-              <Pressable onPress={handleAddItem} style={styles.addBtn}>
-                <Plus size={15} color="#fff" />
-                <Text style={styles.addBtnText}>Add</Text>
+              <Pressable
+                onPress={handleAddItem}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.addBtn, pressed && styles.pressed]}
+              >
+                <Plus size={16} color="#fff" />
+                <Text style={styles.addBtnText}>Add item</Text>
               </Pressable>
             </View>
           </View>
@@ -378,40 +394,56 @@ export default function CreateOrder({ showToast }) {
           <View style={styles.selectedList}>
             {orderItems.map((item, i) => (
               <View key={`${item.productId}-${item.size}`} style={styles.selectedRow}>
-                <View style={styles.itemThumb}>
-                  {item.image ? (
-                    <Image source={{ uri: item.image }} style={styles.thumbImg} />
-                  ) : (
-                    <Package size={14} color="#CBD5E1" />
-                  )}
-                </View>
-                <View style={styles.flex1}>
-                  <Text style={styles.itemName} numberOfLines={1}>
-                    {item.name}
-                  </Text>
-                  <Text style={styles.itemMeta}>
-                    Size {item.size} · ₹{item.price} each
-                  </Text>
-                </View>
-                <View style={styles.itemQtyControls}>
+                <View style={styles.itemTop}>
+                  <View style={styles.itemThumb}>
+                    {item.image ? (
+                      <Image source={{ uri: item.image }} style={styles.thumbImg} />
+                    ) : (
+                      <Package size={18} color="#9CA3AF" />
+                    )}
+                  </View>
+                  <View style={styles.flex1}>
+                    <Text style={styles.itemName} numberOfLines={2}>
+                      {item.name}
+                    </Text>
+                    <Text style={styles.itemMeta}>
+                      Size {item.size} · ₹{item.price} each
+                    </Text>
+                    {item.quantity > item.stock && (
+                      <Text style={styles.stockWarning}>Only {item.stock} in stock</Text>
+                    )}
+                  </View>
                   <Pressable
-                    onPress={() => updateItemQty(i, item.quantity - 1)}
-                    style={styles.qtySmBtn}
+                    onPress={() => removeItem(i)}
+                    hitSlop={12}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Remove ${item.name}`}
                   >
-                    <Minus size={12} color="#374151" />
-                  </Pressable>
-                  <Text style={styles.qtyVal}>{item.quantity}</Text>
-                  <Pressable
-                    onPress={() => updateItemQty(i, item.quantity + 1)}
-                    style={styles.qtySmBtn}
-                  >
-                    <Plus size={12} color="#374151" />
+                    <X size={18} color="#6B7280" />
                   </Pressable>
                 </View>
-                <Text style={styles.lineTotal}>₹{item.price * item.quantity}</Text>
-                <Pressable onPress={() => removeItem(i)} hitSlop={8}>
-                  <X size={15} color="#EF4444" />
-                </Pressable>
+                <View style={styles.itemBottom}>
+                  <View style={styles.itemQtyControls}>
+                    <Pressable
+                      onPress={() => updateItemQty(i, item.quantity - 1)}
+                      style={styles.qtySmBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Decrease ${item.name}`}
+                    >
+                      <Minus size={16} color="#374151" />
+                    </Pressable>
+                    <Text style={styles.qtyVal}>{item.quantity}</Text>
+                    <Pressable
+                      onPress={() => updateItemQty(i, item.quantity + 1)}
+                      style={styles.qtySmBtn}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Increase ${item.name}`}
+                    >
+                      <Plus size={16} color="#374151" />
+                    </Pressable>
+                  </View>
+                  <Text style={styles.lineTotal}>₹{item.price * item.quantity}</Text>
+                </View>
               </View>
             ))}
           </View>
@@ -421,18 +453,14 @@ export default function CreateOrder({ showToast }) {
       {/* Step 3: Order settings */}
       <View style={styles.card}>
         <View style={styles.stepHeader}>
-          <View style={styles.iconChip}>
-            <Settings2 size={15} color="#1D4ED8" />
+          <View style={styles.stepNumber}>
+            <Text style={styles.stepNumberText}>3</Text>
           </View>
-          <View style={styles.stepPill}>
-            <View style={styles.stepDot} />
-            <Text style={styles.stepPillText}>Step 3</Text>
-          </View>
-          <Text style={styles.cardTitle}>Order Settings</Text>
+          <Text style={styles.cardTitle}>Order settings</Text>
         </View>
 
         <View style={styles.formGap}>
-          <Text style={styles.label}>Order Status</Text>
+          <Text style={styles.label}>Order status</Text>
           <View style={styles.pillsRow}>
             {ORDER_STATUSES.map(s => {
               const active = orderStatus === s;
@@ -457,7 +485,7 @@ export default function CreateOrder({ showToast }) {
             })}
           </View>
 
-          <Text style={styles.label}>Payment Status</Text>
+          <Text style={styles.label}>Payment status</Text>
           <View style={styles.pillsRow}>
             {PAYMENT_OPTS.map(opt => {
               const active = paymentStatus === opt.v;
@@ -476,7 +504,7 @@ export default function CreateOrder({ showToast }) {
             })}
           </View>
 
-          <Text style={styles.label}>Payment Method</Text>
+          <Text style={styles.label}>Payment method</Text>
           <View style={styles.pillsRow}>
             {['cod', 'online'].map(m => {
               const active = paymentMethod === m;
@@ -488,7 +516,7 @@ export default function CreateOrder({ showToast }) {
                 >
                   <Text style={[styles.pillOptText, active && { color: '#fff' }]}>
                     {active ? '✓ ' : ''}
-                    {m === 'cod' ? 'Cash on Delivery' : 'Online Payment'}
+                    {m === 'cod' ? 'Cash on delivery' : 'Online payment'}
                   </Text>
                 </Pressable>
               );
@@ -496,7 +524,7 @@ export default function CreateOrder({ showToast }) {
           </View>
 
           <View style={styles.totalBox}>
-            <Text style={styles.totalLabel}>Total Amount</Text>
+            <Text style={styles.totalLabel}>Total amount</Text>
             <Text style={styles.totalVal}>₹{totalAmount}</Text>
           </View>
 
@@ -511,7 +539,7 @@ export default function CreateOrder({ showToast }) {
               <FilePlus2 size={15} color="#fff" />
             )}
             <Text style={styles.submitText}>
-              {submitting ? 'Creating Order...' : 'Create Order'}
+              {submitting ? 'Creating order...' : 'Create order'}
             </Text>
           </Pressable>
         </View>
@@ -528,30 +556,52 @@ export default function CreateOrder({ showToast }) {
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalSheet, { marginTop: insets.top + 16 }]}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Select Product</Text>
-              <Pressable onPress={() => setProductPickerOpen(false)} hitSlop={8}>
+              <Text style={styles.modalTitle}>Select product</Text>
+              <Pressable onPress={() => setProductPickerOpen(false)} hitSlop={14} accessibilityLabel="Close">
                 <X size={18} color="#6B7280" />
               </Pressable>
             </View>
+            <View style={styles.pickerSearch}>
+              <Search size={16} color="#9CA3AF" />
+              <TextInput
+                value={productQuery}
+                onChangeText={setProductQuery}
+                placeholder="Search products"
+                placeholderTextColor="#9CA3AF"
+                style={styles.pickerSearchInput}
+              />
+            </View>
             <ScrollView
+              keyboardShouldPersistTaps="handled"
               contentContainerStyle={[
                 styles.modalBody,
                 { paddingBottom: Math.max(insets.bottom, 16) + 12 },
               ]}
             >
-              {products.map(p => (
+              {matchingProducts.length === 0 && (
+                <Text style={styles.emptyHint}>No matching products</Text>
+              )}
+              {matchingProducts.map(p => (
                 <Pressable
                   key={p._id}
                   onPress={() => {
                     setSelectedProductId(p._id);
                     setSelectedSize('');
                     setProductPickerOpen(false);
+                    setProductQuery('');
                   }}
                   style={[
                     styles.pickerRow,
                     p._id === selectedProductId && styles.pickerRowActive,
                   ]}
                 >
+                  <View style={styles.itemThumb}>
+                    {p.images?.[0] ? (
+                      <Image source={{ uri: p.images[0] }} style={styles.thumbImg} />
+                    ) : (
+                      <Package size={18} color="#9CA3AF" />
+                    )}
+                  </View>
                   <Text style={styles.pickerName}>
                     {p.name}
                     {!p.isAvailable ? ' (hidden)' : ''}
@@ -568,78 +618,40 @@ export default function CreateOrder({ showToast }) {
 }
 
 const styles = StyleSheet.create({
+  pressed: { opacity: 0.8, transform: [{ scale: 0.97 }] },
+  stepNumber: { width: 32, height: 32, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: '#EFF6FF' },
+  stepNumberText: { fontSize: 14, fontWeight: '800', color: '#2563EB' },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  stepperInput: { width: 48, textAlign: 'center', fontSize: 17, fontWeight: '800', color: '#111827', paddingVertical: 4 },
+  itemTop: { flexDirection: 'row', gap: 12 },
+  itemBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  stockWarning: { fontSize: 12, fontWeight: '700', color: '#B91C1C', marginTop: 2 },
+  pickerSearch: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 14, marginTop: 12, paddingHorizontal: 16, minHeight: 48, borderRadius: 999, backgroundColor: '#F1F5F9' },
+  pickerSearchInput: { flex: 1, fontSize: 14, color: '#1F2937', paddingVertical: 0 },
   flex1: { flex: 1 },
   sectionGap: { gap: 14 },
   disabled: { opacity: 0.6 },
 
-  card: {
-    padding: 16,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-    gap: 14,
-  },
-  stepHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  iconChip: {
-    width: 30,
-    height: 30,
-    borderRadius: 9,
-    backgroundColor: 'rgba(37,99,235,0.14)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  stepPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 999,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-  },
-  stepDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: '#2563EB' },
-  stepPillText: { fontSize: 10, fontWeight: '700', color: '#1D4ED8', textTransform: 'uppercase' },
-  cardTitle: { fontSize: 14, fontWeight: '900', color: '#111827' },
+  card: { padding: 16, borderRadius: 22, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7', gap: 14 },
+  stepHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  cardTitle: { fontSize: 17, fontWeight: '800', letterSpacing: -0.3, color: '#111827' },
 
   formGap: { gap: 8 },
-  label: { fontSize: 12, fontWeight: '600', color: '#4B5563', marginTop: 4 },
+  label: { fontSize: 12, fontWeight: '600', color: '#374151', marginTop: 4 },
   optional: { fontWeight: '400', color: '#9CA3AF' },
-  input: {
-    backgroundColor: '#F8FAFF',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
-    color: '#1F2937',
-  },
+  input: { minHeight: 48, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14, color: '#1F2937' },
   inputError: { borderColor: '#FCA5A5' },
   textArea: { minHeight: 64 },
   hint: { fontSize: 12, marginLeft: 2 },
   emptyHint: { fontSize: 12, color: '#9CA3AF' },
 
-  selectBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    backgroundColor: '#F8FAFF',
-    borderWidth: 1,
-    borderColor: '#DBEAFE',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-  },
+  selectBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 48, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14, paddingHorizontal: 14 },
   selectText: { flex: 1, fontSize: 14, color: '#1F2937' },
 
   sizePlaceholder: {
-    backgroundColor: '#F8FAFF',
+    backgroundColor: '#F8FAFC',
     borderWidth: 1,
-    borderColor: '#E5EDFB',
+    borderColor: '#EEF2F7',
     borderRadius: 12,
     paddingHorizontal: 12,
     paddingVertical: 11,
@@ -647,92 +659,30 @@ const styles = StyleSheet.create({
   sizePlaceholderText: { fontSize: 13, color: '#9CA3AF' },
 
   pillsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 2 },
-  pillOpt: {
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: 999,
-    backgroundColor: '#F8FAFF',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-  },
+  pillOpt: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D1D5DB' },
   pillOptActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
-  pillOptText: { fontSize: 12, fontWeight: '600', color: '#4B5563' },
+  pillOptText: { fontSize: 12, fontWeight: '600', color: '#374151' },
 
-  qtyAddRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 10, marginTop: 4 },
-  qtyCol: { width: 96, gap: 6 },
-  addBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 18,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: '#2563EB',
-  },
+  qtyAddRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  addBtn: { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 999, backgroundColor: '#2563EB' },
   addBtnText: { fontSize: 13, fontWeight: '700', color: '#fff' },
 
-  selectedList: { gap: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#EEF2F8' },
-  selectedRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: 10,
-    borderRadius: 12,
-    backgroundColor: '#F8FAFF',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-  },
-  itemThumb: {
-    width: 38,
-    height: 38,
-    borderRadius: 8,
-    backgroundColor: '#EFF6FF',
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  selectedList: { gap: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#EEF2F7' },
+  selectedRow: { padding: 12, gap: 10, borderRadius: 16, backgroundColor: '#F8FAFC' },
+  itemThumb: { width: 48, height: 48, borderRadius: 14, backgroundColor: '#F1F5F9', overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   thumbImg: { width: '100%', height: '100%' },
-  itemName: { fontSize: 12, fontWeight: '700', color: '#1F2937' },
-  itemMeta: { fontSize: 11, color: '#9CA3AF', marginTop: 1 },
-  itemQtyControls: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  qtySmBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 8,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  qtyVal: { fontSize: 12, fontWeight: '700', color: '#111827', minWidth: 18, textAlign: 'center' },
-  lineTotal: { fontSize: 12, fontWeight: '900', color: '#2563EB', minWidth: 46, textAlign: 'right' },
+  itemName: { fontSize: 13, fontWeight: '600', color: '#1F2937' },
+  itemMeta: { fontSize: 12, color: '#6B7280', marginTop: 2 },
+  itemQtyControls: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  qtySmBtn: { width: 40, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9' },
+  qtyVal: { fontSize: 14, fontWeight: '700', color: '#111827', minWidth: 24, textAlign: 'center' },
+  lineTotal: { fontSize: 17, fontWeight: '800', color: '#111827' },
 
-  totalBox: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: '#F8FAFF',
-    borderWidth: 1,
-    borderColor: '#E5EDFB',
-    marginTop: 6,
-  },
-  totalLabel: { fontSize: 13, fontWeight: '600', color: '#4B5563' },
-  totalVal: { fontSize: 18, fontWeight: '900', color: '#2563EB' },
+  totalBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderRadius: 16, backgroundColor: '#EFF6FF', marginTop: 6 },
+  totalLabel: { fontSize: 13, fontWeight: '600', color: '#374151' },
+  totalVal: { fontSize: 20, fontWeight: '800', color: '#111827' },
 
-  submitBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingVertical: 13,
-    borderRadius: 14,
-    backgroundColor: '#2563EB',
-    marginTop: 4,
-  },
+  submitBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 52, borderRadius: 999, backgroundColor: '#2563EB', marginTop: 4 },
   submitText: { fontSize: 14, fontWeight: '700', color: '#fff' },
 
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(17,24,39,0.45)', justifyContent: 'flex-end' },
@@ -744,19 +694,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#EEF2F8',
+    borderBottomColor: '#EEF2F7',
   },
   modalTitle: { fontSize: 15, fontWeight: '800', color: '#111827' },
   modalBody: { padding: 14, gap: 6 },
-  pickerRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    borderRadius: 12,
-    backgroundColor: '#F8FAFF',
-  },
+  pickerRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 16, backgroundColor: '#F8FAFC' },
   pickerRowActive: { backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE' },
   pickerName: { fontSize: 14, fontWeight: '600', color: '#1F2937', flex: 1 },
   pickerCat: { fontSize: 11, color: '#9CA3AF', textTransform: 'capitalize' },
