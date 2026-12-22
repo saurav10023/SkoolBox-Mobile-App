@@ -28,6 +28,7 @@ import {
 } from 'lucide-react-native';
 import API, { getErrorMessage } from '@/api/axios';
 import { useAuth } from '@/context/AuthContext';
+import storage from '@/utils/storage';
 import Reveal from '@/components/Reveal';
 import {
   AuthHero,
@@ -252,6 +253,7 @@ export default function RegisterScreen({ navigation }) {
       }
 
       await login(authData);
+      await storage.saveLoginCredentials(formData.username.trim(), formData.password);
 
       // Save optional delivery address via /addresses so its schema matches { name, phone, fullAddress, isDefault }.
       const addressParts = [
@@ -448,6 +450,8 @@ export default function RegisterScreen({ navigation }) {
                   autoCapitalize="none"
                   autoCorrect={false}
                   autoComplete="username-new"
+                  textContentType="username"
+                  importantForAutofill="yes"
                   placeholder="Choose a username"
                   returnKeyType="next"
                   blurOnSubmit={false}
@@ -466,6 +470,8 @@ export default function RegisterScreen({ navigation }) {
                   secureTextEntry={!showPassword}
                   autoCapitalize="none"
                   autoComplete="password-new"
+                  textContentType="newPassword"
+                  importantForAutofill="yes"
                   placeholder="At least 6 characters"
                   returnKeyType={showAddress ? 'next' : 'done'}
                   onSubmitEditing={() => {

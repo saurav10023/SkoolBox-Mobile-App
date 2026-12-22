@@ -22,6 +22,7 @@ import {
 import { getAuth, signInWithPhoneNumber, signOut } from '@react-native-firebase/auth';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import API, { getErrorMessage } from '@/api/axios';
+import storage from '@/utils/storage';
 import Reveal from '@/components/Reveal';
 import {
   AuthHero,
@@ -236,6 +237,10 @@ export default function ForgotPasswordScreen({ navigation }) {
         { newPassword },
         { headers: { Authorization: `Bearer ${firebaseToken}` } },
       );
+      const savedHint = await storage.getSavedLoginHint();
+      if (savedHint === mobileNumber) {
+        await storage.saveLoginCredentials(mobileNumber, newPassword);
+      }
       setFirebaseToken('');
       setConfirmationResult(null);
       try {
@@ -405,6 +410,8 @@ export default function ForgotPasswordScreen({ navigation }) {
                   secureTextEntry={!showPass}
                   autoCapitalize="none"
                   autoComplete="password-new"
+                  textContentType="newPassword"
+                  importantForAutofill="yes"
                   placeholder="At least 6 characters"
                   returnKeyType="next"
                   blurOnSubmit={false}
@@ -432,6 +439,8 @@ export default function ForgotPasswordScreen({ navigation }) {
                   secureTextEntry={!showConfirm}
                   autoCapitalize="none"
                   autoComplete="password-new"
+                  textContentType="newPassword"
+                  importantForAutofill="yes"
                   placeholder="Re-enter new password"
                   returnKeyType="done"
                   onSubmitEditing={() => resetReady && handleResetPassword()}

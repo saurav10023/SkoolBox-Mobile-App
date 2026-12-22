@@ -12,6 +12,12 @@ import React, {
 import { isAxiosError } from 'axios';
 import storage from '@/utils/storage';
 import API, { setSessionExpiredHandler } from '@/api/axios';
+import {
+  clearFcmTokenState,
+  getStoredOrCurrentFcmToken,
+  listenFcmTokenRefresh,
+  syncFcmToken,
+} from '@/utils/notifications';
 
 export const AuthContext = createContext(null);
 
@@ -30,13 +36,17 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const clearUser = useCallback(async () => {
+    await clearFcmTokenState();
     await storage.clearAuth();
     setUserState(null);
   }, []);
 
   // axios.js calls this when the session is really dead (storage already cleared)
   useEffect(() => {
-    setSessionExpiredHandler(() => setUserState(null));
+    setSessionExpiredHandler(() => {
+      clearFcmTokenState();
+      setUserState(null);
+    });
     return () => setSessionExpiredHandler(null);
   }, []);
 
@@ -113,13 +123,27 @@ export const AuthProvider = ({ children }) => {
     setUserState(data.user);
   }, []);
 
+  // Register device FCM token whenever a session is active
+  const userId = user?._id;
+  useEffect(() => {
+    if (loading || !userId) {
+      return undefined;
+    }
+    syncFcmToken(userId);
+    const unsubscribeRefresh = listenFcmTokenRefresh(userId);
+    return () => unsubscribeRefresh?.();
+  }, [loading, userId]);
+
   // Logout: tell the backend to revoke the refresh token, then clear locally
   const logout = useCallback(async () => {
     try {
-      const refreshToken = await storage.getItem('refreshToken');
+      const [refreshToken, fcmToken] = await Promise.all([
+        storage.getItem('refreshToken'),
+        getStoredOrCurrentFcmToken(),
+      ]);
       await API.post(
         '/api/v1/users/logout',
-        { refreshToken },
+        { refreshToken, fcmToken },
         { _skipAuthRedirect: true },
       );
     } catch (error) {

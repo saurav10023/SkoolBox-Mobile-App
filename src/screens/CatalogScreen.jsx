@@ -1,91 +1,234 @@
-// src/screens/CatalogScreen.jsx  (port of web Products.jsx)
-import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { useNavigation, useRoute } from '@react-navigation/native';
-import { AlertCircle, PackageX, X } from 'lucide-react-native';
+// src/screens/CatalogScreen.jsx  (React Query + MMKV cache + Size / Price / In-Stock / Sort filters)
+import React, { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  useWindowDimensions,
+} from 'react-native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useQuery } from '@tanstack/react-query';
+import {
+  AlertCircle,
+  ArrowUpDown,
+  Check,
+  Filter,
+  PackageX,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react-native';
 import API, { getErrorMessage } from '@/api/axios';
+import storage from '@/utils/storage';
 import Footer from '@/components/Footer';
 import ProductCard, { SkeletonCard } from '@/components/ProductCard';
 
 const CATEGORIES = ['all', 'uniform', 'bag', 'stationery', 'socks'];
+const SORT_OPTIONS = [
+  { id: 'newest', label: 'Newest' },
+  { id: 'priceAsc', label: 'Price: Low–High' },
+  { id: 'priceDesc', label: 'Price: High–Low' },
+  { id: 'oldest', label: 'Oldest' },
+];
+const DEFAULT_SIZE_SUGGESTIONS = ['S', 'M', 'L', 'XL', '28', '30', '32', '34'];
 const BLUE = '#2563EB';
 const H_PADDING = 16;
 const GAP = 12;
+const EMPTY_LIST = [];
 
 export default function CatalogScreen() {
   const navigation = useNavigation();
   const route = useRoute();
+  const insets = useSafeAreaInsets();
   const { width: screenW } = useWindowDimensions();
-
-  const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
 
   const activeCategory = route.params?.category || 'all';
   const searchTerm = route.params?.search?.trim() || '';
+
+  const [sizeFilter, setSizeFilter] = useState('');
+  const [minPrice, setMinPrice] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
+  const [inStockOnly, setInStockOnly] = useState(false);
+  const [sortBy, setSortBy] = useState('newest');
+  const [showFilters, setShowFilters] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [manualError, setManualError] = useState('');
+
+  // Draft values for the bottom-sheet filter modal
+  const [draftSize, setDraftSize] = useState('');
+  const [draftMinPrice, setDraftMinPrice] = useState('');
+  const [draftMaxPrice, setDraftMaxPrice] = useState('');
+  const [draftInStock, setDraftInStock] = useState(false);
+  const [draftSort, setDraftSort] = useState('newest');
 
   const cols = screenW >= 1024 ? 4 : screenW >= 700 ? 3 : 2;
   const cardW = Math.floor((screenW - H_PADDING * 2 - GAP * (cols - 1)) / cols);
 
   const scrollRef = useRef(null);
-  const requestIdRef = useRef(0);
-  const mountedRef = useRef(true);
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+  const usesFilterEndpoint =
+    !!searchTerm ||
+    !!sizeFilter.trim() ||
+    !!minPrice.trim() ||
+    !!maxPrice.trim() ||
+    inStockOnly ||
+    sortBy !== 'newest';
 
-  const fetchProducts = useCallback(async () => {
-    const requestId = ++requestIdRef.current;
-    setLoading(true);
-    setError('');
-    try {
-      if (searchTerm) {
-        const params = { name: searchTerm, isAvailable: 'true', limit: 100 };
+  const defaultCacheKey = !usesFilterEndpoint ? `products:catalog:${activeCategory}` : null;
+  const cachedEntry = defaultCacheKey ? storage.getCachedQuery(defaultCacheKey) : undefined;
+
+  const query = useQuery({
+    queryKey: [
+      'products',
+      'catalog',
+      activeCategory,
+      searchTerm,
+      sizeFilter.trim(),
+      minPrice.trim(),
+      maxPrice.trim(),
+      inStockOnly,
+      sortBy,
+    ],
+    queryFn: async () => {
+      if (usesFilterEndpoint) {
+        const params = { isAvailable: 'true', limit: 100 };
+        if (searchTerm) params.name = searchTerm;
         if (activeCategory !== 'all') params.category = activeCategory;
+        if (sizeFilter.trim()) params.size = sizeFilter.trim();
+        if (minPrice.trim()) params.minPrice = minPrice.trim();
+        if (maxPrice.trim()) params.maxPrice = maxPrice.trim();
+        if (inStockOnly) params.inStock = 'true';
+        if (sortBy && sortBy !== 'newest') params.sort = sortBy;
         const res = await API.get('/api/v1/products/filter', { params });
-        if (mountedRef.current && requestId === requestIdRef.current) {
-          setProducts(res.data?.data?.products || []);
-        }
-      } else {
-        const params = { available: 'true' };
-        if (activeCategory !== 'all') params.category = activeCategory;
-        const res = await API.get('/api/v1/products', { params });
-        if (mountedRef.current && requestId === requestIdRef.current) {
-          setProducts(res.data?.data || []);
-        }
+        return res.data?.data?.products || [];
       }
-    } catch (err) {
-      if (mountedRef.current && requestId === requestIdRef.current) {
-        setError(getErrorMessage(err, 'Failed to load products'));
+
+      const params = { available: 'true' };
+      if (activeCategory !== 'all') params.category = activeCategory;
+      const res = await API.get('/api/v1/products', { params });
+      const list = res.data?.data || [];
+      if (defaultCacheKey) {
+        storage.setCachedQuery(defaultCacheKey, list);
+      }
+      return list;
+    },
+    initialData: cachedEntry?.data,
+    initialDataUpdatedAt: cachedEntry?.updatedAt ?? 0,
+  });
+
+  const products = query.data ?? EMPTY_LIST;
+  const hasProducts = products.length > 0;
+  const loading = query.isPending && !hasProducts;
+  const error =
+    manualError ||
+    (!hasProducts && query.isError ? getErrorMessage(query.error, 'Failed to load products') : '');
+
+  const isErrorRef = useRef(false);
+  isErrorRef.current = query.isError;
+
+  useFocusEffect(
+    useCallback(() => {
+      if (isErrorRef.current) {
+        query.refetch();
+      }
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [query.refetch]),
+  );
+
+  const handleRefresh = useCallback(async () => {
+    setRefreshing(true);
+    setManualError('');
+    try {
+      const res = await query.refetch();
+      if (res.isError) {
+        setManualError(getErrorMessage(res.error, 'Failed to load products'));
       }
     } finally {
-      if (mountedRef.current && requestId === requestIdRef.current) {
-        setLoading(false);
-      }
+      setRefreshing(false);
     }
-  }, [activeCategory, searchTerm]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query.refetch]);
 
-  useEffect(() => {
-    fetchProducts();
-  }, [fetchProducts]);
+  const sizeSuggestions = useMemo(() => {
+    const found = new Set();
+    products.forEach(p => {
+      (p.sizes || []).forEach(s => {
+        if (s?.size) found.add(String(s.size).trim());
+      });
+    });
+    if (found.size === 0) return DEFAULT_SIZE_SUGGESTIONS;
+    return Array.from(found).slice(0, 14);
+  }, [products]);
+
+  const openFilterSheet = () => {
+    setDraftSize(sizeFilter);
+    setDraftMinPrice(minPrice);
+    setDraftMaxPrice(maxPrice);
+    setDraftInStock(inStockOnly);
+    setDraftSort(sortBy);
+    setShowFilters(true);
+  };
+
+  const applyFilters = () => {
+    setSizeFilter(draftSize.trim());
+    setMinPrice(draftMinPrice.replace(/\D/g, ''));
+    setMaxPrice(draftMaxPrice.replace(/\D/g, ''));
+    setInStockOnly(draftInStock);
+    setSortBy(draftSort);
+    setManualError('');
+    setShowFilters(false);
+  };
+
+  const resetDraftFilters = () => {
+    setDraftSize('');
+    setDraftMinPrice('');
+    setDraftMaxPrice('');
+    setDraftInStock(false);
+    setDraftSort('newest');
+  };
+
+  const cycleSort = () => {
+    const idx = SORT_OPTIONS.findIndex(o => o.id === sortBy);
+    const next = SORT_OPTIONS[(idx + 1) % SORT_OPTIONS.length];
+    setSortBy(next.id);
+    setManualError('');
+  };
 
   const handleCategoryChange = category => {
+    setManualError('');
     navigation.setParams({ category: category === 'all' ? undefined : category });
   };
 
   const clearSearch = () => {
+    setManualError('');
     navigation.setParams({ search: undefined });
   };
 
   const clearAllFilters = () => {
+    setManualError('');
+    setSizeFilter('');
+    setMinPrice('');
+    setMaxPrice('');
+    setInStockOnly(false);
+    setSortBy('newest');
     navigation.setParams({ category: undefined, search: undefined });
   };
 
-  const filtered = activeCategory !== 'all' || !!searchTerm;
+  const extraFilterCount = [
+    sizeFilter.trim(),
+    minPrice.trim() || maxPrice.trim(),
+    inStockOnly,
+    sortBy !== 'newest',
+  ].filter(Boolean).length;
+
+  const filtered = activeCategory !== 'all' || !!searchTerm || extraFilterCount > 0;
+  const activeSortLabel = SORT_OPTIONS.find(o => o.id === sortBy)?.label || 'Newest';
   const title = searchTerm
     ? `Results for "${searchTerm}"`
     : activeCategory === 'all'
@@ -98,94 +241,202 @@ export default function CatalogScreen() {
         ref={scrollRef}
         contentContainerStyle={styles.scrollOuter}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            colors={[BLUE]}
+            tintColor={BLUE}
+          />
+        }
       >
         <View style={styles.scrollContent}>
-        {/* ── Header ── */}
-        <View style={styles.titleRow}>
-          <Text style={styles.pageTitle} numberOfLines={2}>
-            {title}
-          </Text>
-          <Text style={styles.countText}>
-            {loading ? 'Loading…' : `${products.length} item${products.length !== 1 ? 's' : ''}`}
-          </Text>
-        </View>
-
-        {/* ── Category chips ── */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          style={styles.chipsScroll}
-          contentContainerStyle={styles.chipsRow}
-        >
-          {CATEGORIES.map(cat => {
-            const active = activeCategory === cat;
-            return (
-              <Pressable
-                key={cat}
-                onPress={() => handleCategoryChange(cat)}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && styles.pressed]}
-              >
-                <Text style={[styles.chipText, active && styles.chipTextActive]}>{cat}</Text>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-
-        {filtered && (
-          <View style={styles.activeRow}>
-            {!!searchTerm && (
-              <Pressable onPress={clearSearch} style={styles.searchTag} accessibilityLabel="Remove search">
-                <Text style={styles.searchTagText} numberOfLines={1}>
-                  "{searchTerm}"
-                </Text>
-                <X size={13} color={BLUE} />
-              </Pressable>
-            )}
-            <Pressable onPress={clearAllFilters} hitSlop={12}>
-              <Text style={styles.link}>Clear filters</Text>
-            </Pressable>
+          {/* ── Header ── */}
+          <View style={styles.titleRow}>
+            <Text style={styles.pageTitle} numberOfLines={2}>
+              {title}
+            </Text>
+            <Text style={styles.countText}>
+              {loading ? 'Loading…' : `${products.length} item${products.length !== 1 ? 's' : ''}`}
+            </Text>
           </View>
-        )}
 
-        {/* ── Error ── */}
-        {!!error && (
-          <View style={styles.errorBanner}>
-            <AlertCircle size={16} color="#DC2626" />
-            <Text style={styles.errorText}>{error}</Text>
-            {!loading && (
-              <Pressable onPress={fetchProducts} style={styles.retryBtn}>
-                <Text style={styles.retryText}>Retry</Text>
-              </Pressable>
-            )}
-          </View>
-        )}
+          {/* ── Category chips ── */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.chipsScroll}
+            contentContainerStyle={styles.chipsRow}
+          >
+            {CATEGORIES.map(cat => {
+              const active = activeCategory === cat;
+              return (
+                <Pressable
+                  key={cat}
+                  onPress={() => handleCategoryChange(cat)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && styles.pressed]}
+                >
+                  <Text style={[styles.chipText, active && styles.chipTextActive]}>{cat}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
 
-        {/* ── Grid ── */}
-        <View style={styles.grid}>
-          {loading ? (
-            Array.from({ length: cols * 3 }).map((_, i) => <SkeletonCard key={i} width={cardW} />)
-          ) : products.length === 0 ? (
-            <View style={styles.empty}>
-              <PackageX size={28} color="#9CA3AF" />
-              <Text style={styles.emptyText}>
-                No products found
-                {searchTerm ? ` for "${searchTerm}"` : ''}
-                {activeCategory !== 'all' ? ` in "${activeCategory}"` : ''}
+          {/* ── Quick Sort / Stock / Filter bar ── */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={styles.chipsScroll}
+            contentContainerStyle={styles.chipsRow}
+          >
+            <Pressable
+              onPress={openFilterSheet}
+              accessibilityRole="button"
+              accessibilityLabel="Open filters"
+              style={({ pressed }) => [
+                styles.toolPill,
+                extraFilterCount > 0 && styles.toolPillActive,
+                pressed && styles.pressed,
+              ]}
+            >
+              <SlidersHorizontal
+                size={14}
+                color={extraFilterCount > 0 ? '#FFFFFF' : '#374151'}
+                strokeWidth={2}
+              />
+              <Text style={[styles.toolText, extraFilterCount > 0 && styles.toolTextActive]}>
+                Filters{extraFilterCount > 0 ? ` (${extraFilterCount})` : ''}
               </Text>
-              {filtered && (
-                <Pressable onPress={clearAllFilters} hitSlop={12}>
-                  <Text style={styles.link}>View all products</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => {
+                setManualError('');
+                setInStockOnly(s => !s);
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: inStockOnly }}
+              style={({ pressed }) => [
+                styles.toolPill,
+                inStockOnly && styles.toolPillSoft,
+                pressed && styles.pressed,
+              ]}
+            >
+              {inStockOnly && <Check size={13} color={BLUE} strokeWidth={2.5} />}
+              <Text style={[styles.toolText, inStockOnly && styles.toolTextSoft]}>
+                In stock only
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={cycleSort}
+              accessibilityRole="button"
+              accessibilityLabel={`Sort by ${activeSortLabel}`}
+              style={({ pressed }) => [
+                styles.toolPill,
+                sortBy !== 'newest' && styles.toolPillSoft,
+                pressed && styles.pressed,
+              ]}
+            >
+              <ArrowUpDown
+                size={13}
+                color={sortBy !== 'newest' ? BLUE : '#374151'}
+                strokeWidth={2}
+              />
+              <Text style={[styles.toolText, sortBy !== 'newest' && styles.toolTextSoft]}>
+                {activeSortLabel}
+              </Text>
+            </Pressable>
+          </ScrollView>
+
+          {/* ── Active filter pills ── */}
+          {filtered && (
+            <View style={styles.activeRow}>
+              <View style={styles.activeTagsWrap}>
+                {!!searchTerm && (
+                  <Pressable onPress={clearSearch} style={styles.filterTag} accessibilityLabel="Remove search">
+                    <Text style={styles.filterTagText} numberOfLines={1}>
+                      "{searchTerm}"
+                    </Text>
+                    <X size={13} color={BLUE} />
+                  </Pressable>
+                )}
+                {!!sizeFilter.trim() && (
+                  <Pressable
+                    onPress={() => setSizeFilter('')}
+                    style={styles.filterTag}
+                    accessibilityLabel="Remove size filter"
+                  >
+                    <Text style={styles.filterTagText}>Size {sizeFilter.trim()}</Text>
+                    <X size={13} color={BLUE} />
+                  </Pressable>
+                )}
+                {!!(minPrice.trim() || maxPrice.trim()) && (
+                  <Pressable
+                    onPress={() => {
+                      setMinPrice('');
+                      setMaxPrice('');
+                    }}
+                    style={styles.filterTag}
+                    accessibilityLabel="Remove price filter"
+                  >
+                    <Text style={styles.filterTagText}>
+                      {minPrice.trim() && maxPrice.trim()
+                        ? `₹${minPrice.trim()}–₹${maxPrice.trim()}`
+                        : minPrice.trim()
+                          ? `From ₹${minPrice.trim()}`
+                          : `Up to ₹${maxPrice.trim()}`}
+                    </Text>
+                    <X size={13} color={BLUE} />
+                  </Pressable>
+                )}
+              </View>
+              <Pressable onPress={clearAllFilters} hitSlop={12}>
+                <Text style={styles.link}>Clear all</Text>
+              </Pressable>
+            </View>
+          )}
+
+          {/* ── Error ── */}
+          {!!error && (
+            <View style={styles.errorBanner} accessibilityRole="alert">
+              <AlertCircle size={16} color="#DC2626" />
+              <Text style={styles.errorText}>{error}</Text>
+              {!loading && (
+                <Pressable onPress={handleRefresh} style={styles.retryBtn}>
+                  <Text style={styles.retryText}>Retry</Text>
                 </Pressable>
               )}
             </View>
-          ) : (
-            products.map((product, i) => (
-              <ProductCard key={product._id} product={product} index={i % 10} width={cardW} showSetBadge />
-            ))
           )}
-        </View>
+
+          {/* ── Grid ── */}
+          <View style={styles.grid}>
+            {loading ? (
+              Array.from({ length: cols * 3 }).map((_, i) => <SkeletonCard key={i} width={cardW} />)
+            ) : products.length === 0 && !error ? (
+              <View style={styles.empty}>
+                <PackageX size={28} color="#9CA3AF" />
+                <Text style={styles.emptyText}>
+                  No products found
+                  {searchTerm ? ` for "${searchTerm}"` : ''}
+                  {activeCategory !== 'all' ? ` in "${activeCategory}"` : ''}
+                  {sizeFilter.trim() ? ` in size "${sizeFilter.trim()}"` : ''}
+                </Text>
+                {filtered && (
+                  <Pressable onPress={clearAllFilters} hitSlop={12}>
+                    <Text style={styles.link}>View all products</Text>
+                  </Pressable>
+                )}
+              </View>
+            ) : (
+              products.map((product, i) => (
+                <ProductCard key={product._id} product={product} index={i % 10} width={cardW} showSetBadge />
+              ))
+            )}
+          </View>
         </View>
 
         <Footer
@@ -193,11 +444,132 @@ export default function CatalogScreen() {
           onBackToTop={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}
         />
       </ScrollView>
+
+      {/* ── Filters & Sort Modal ── */}
+      <Modal
+        visible={showFilters}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        onRequestClose={() => setShowFilters(false)}
+      >
+        <KeyboardAvoidingView behavior="padding" style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { marginTop: insets.top + 16 }]}>
+            <View style={styles.modalHeader}>
+              <View style={styles.modalTitleRow}>
+                <Filter size={15} color={BLUE} />
+                <Text style={styles.modalTitle}>Filter & sort</Text>
+              </View>
+              <Pressable onPress={() => setShowFilters(false)} hitSlop={14} accessibilityLabel="Close filters">
+                <X size={18} color="#6B7280" />
+              </Pressable>
+            </View>
+
+            <ScrollView contentContainerStyle={styles.modalBody} keyboardShouldPersistTaps="handled">
+              <Text style={styles.filterLabel}>Sort by</Text>
+              <View style={styles.optionsWrap}>
+                {SORT_OPTIONS.map(opt => {
+                  const active = draftSort === opt.id;
+                  return (
+                    <Pressable
+                      key={opt.id}
+                      onPress={() => setDraftSort(opt.id)}
+                      style={[styles.optionBtn, active && styles.optionBtnActive]}
+                    >
+                      <Text style={[styles.optionText, active && styles.optionTextActive]}>
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Text style={styles.filterLabel}>Availability</Text>
+              <Pressable
+                onPress={() => setDraftInStock(s => !s)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: draftInStock }}
+                style={styles.stockToggleRow}
+              >
+                <View style={[styles.checkbox, draftInStock && styles.checkboxActive]}>
+                  {draftInStock && <Check size={12} color="#FFFFFF" strokeWidth={2.5} />}
+                </View>
+                <Text style={styles.stockToggleText}>Show in-stock items only</Text>
+              </Pressable>
+
+              <Text style={styles.filterLabel}>Size</Text>
+              <View style={styles.optionsWrap}>
+                <Pressable
+                  onPress={() => setDraftSize('')}
+                  style={[styles.optionBtn, draftSize.trim() === '' && styles.optionBtnActive]}
+                >
+                  <Text style={[styles.optionText, draftSize.trim() === '' && styles.optionTextActive]}>
+                    Any size
+                  </Text>
+                </Pressable>
+                {sizeSuggestions.map(sz => {
+                  const active = draftSize.trim() === sz;
+                  return (
+                    <Pressable
+                      key={sz}
+                      onPress={() => setDraftSize(active ? '' : sz)}
+                      style={[styles.optionBtn, active && styles.optionBtnActive]}
+                    >
+                      <Text style={[styles.optionText, active && styles.optionTextActive]}>{sz}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <TextInput
+                value={draftSize}
+                onChangeText={setDraftSize}
+                placeholder="Or type exact size (e.g. M, 10, Free)"
+                placeholderTextColor="#9CA3AF"
+                style={styles.input}
+              />
+
+              <Text style={styles.filterLabel}>Price range (₹)</Text>
+              <View style={styles.priceRow}>
+                <View style={styles.flex1}>
+                  <TextInput
+                    value={draftMinPrice}
+                    onChangeText={t => setDraftMinPrice(t.replace(/\D/g, ''))}
+                    keyboardType="number-pad"
+                    placeholder="Min ₹"
+                    placeholderTextColor="#9CA3AF"
+                    style={styles.input}
+                  />
+                </View>
+                <View style={styles.flex1}>
+                  <TextInput
+                    value={draftMaxPrice}
+                    onChangeText={t => setDraftMaxPrice(t.replace(/\D/g, ''))}
+                    keyboardType="number-pad"
+                    placeholder="Max ₹"
+                    placeholderTextColor="#9CA3AF"
+                    style={styles.input}
+                  />
+                </View>
+              </View>
+            </ScrollView>
+
+            <View style={[styles.modalFooter, { paddingBottom: Math.max(insets.bottom, 12) + 12 }]}>
+              <Pressable onPress={resetDraftFilters} style={styles.modalClearBtn}>
+                <Text style={styles.modalClearText}>Reset</Text>
+              </Pressable>
+              <Pressable onPress={applyFilters} style={styles.modalApplyBtn}>
+                <Text style={styles.modalApplyText}>Apply</Text>
+              </Pressable>
+            </View>
+          </View>
+        </KeyboardAvoidingView>
+      </Modal>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  flex1: { flex: 1 },
   page: { flex: 1, backgroundColor: '#F8FAFC' },
   scrollOuter: { flexGrow: 1 },
   scrollContent: { flex: 1, padding: H_PADDING, gap: GAP },
@@ -222,19 +594,35 @@ const styles = StyleSheet.create({
   chipText: { fontSize: 13, fontWeight: '600', color: '#374151', textTransform: 'capitalize' },
   chipTextActive: { color: '#FFFFFF' },
 
-  activeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 12 },
-  searchTag: {
-    flexShrink: 1,
-    marginRight: 'auto',
+  toolPill: {
+    minHeight: 34,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 13,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+  },
+  toolPillActive: { backgroundColor: BLUE, borderColor: BLUE },
+  toolPillSoft: { backgroundColor: '#EFF6FF', borderColor: '#BFDBFE' },
+  toolText: { fontSize: 12, fontWeight: '700', color: '#374151' },
+  toolTextActive: { color: '#FFFFFF' },
+  toolTextSoft: { color: BLUE },
+
+  activeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  activeTagsWrap: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  filterTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: 999,
     backgroundColor: '#EFF6FF',
   },
-  searchTagText: { flexShrink: 1, fontSize: 12, fontWeight: '600', color: BLUE },
+  filterTagText: { fontSize: 12, fontWeight: '600', color: BLUE },
   link: { fontSize: 13, fontWeight: '700', color: BLUE },
 
   errorBanner: {
@@ -252,4 +640,87 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
   empty: { width: '100%', alignItems: 'center', paddingVertical: 48, gap: 10 },
   emptyText: { fontSize: 13, color: '#6B7280', textAlign: 'center' },
+
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(17,24,39,0.45)', justifyContent: 'flex-end' },
+  modalSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '85%',
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 18,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#EEF2F7',
+  },
+  modalTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  modalTitle: { fontSize: 16, fontWeight: '800', color: '#111827' },
+  modalBody: { padding: 18, gap: 12 },
+  filterLabel: { fontSize: 12, fontWeight: '700', color: '#6B7280', marginTop: 2 },
+  optionsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  optionBtn: {
+    minHeight: 38,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#D1D5DB',
+  },
+  optionBtnActive: { backgroundColor: BLUE, borderColor: BLUE },
+  optionText: { fontSize: 12, fontWeight: '600', color: '#374151' },
+  optionTextActive: { color: '#FFFFFF' },
+  stockToggleRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 },
+  checkbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxActive: { backgroundColor: BLUE, borderColor: BLUE },
+  stockToggleText: { fontSize: 13, fontWeight: '600', color: '#1F2937' },
+  input: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    fontSize: 13,
+    color: '#1F2937',
+  },
+  priceRow: { flexDirection: 'row', gap: 10 },
+  modalFooter: {
+    flexDirection: 'row',
+    gap: 10,
+    padding: 16,
+    borderTopWidth: 1,
+    borderTopColor: '#EEF2F7',
+  },
+  modalClearBtn: {
+    flex: 1,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 999,
+    backgroundColor: '#F1F5F9',
+  },
+  modalClearText: { fontSize: 14, fontWeight: '700', color: '#374151' },
+  modalApplyBtn: {
+    flex: 1,
+    minHeight: 48,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 999,
+    backgroundColor: BLUE,
+  },
+  modalApplyText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
 });

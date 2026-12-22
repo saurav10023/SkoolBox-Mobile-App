@@ -29,6 +29,7 @@ import {
 } from 'lucide-react-native';
 import API, { getErrorMessage } from '@/api/axios';
 import RazorpayCheckout from 'react-native-razorpay';
+import { useAdmin } from '@/context/AdminContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import Footer from '@/components/Footer';
@@ -61,6 +62,7 @@ const C = {
 
 export default function CheckoutScreen() {
   const { user, loading: authLoading } = useAuth();
+  const { refreshAdminBadges } = useAdmin();
   const { cart, total, loading: cartLoading, error: cartError, fetchCart } = useCart();
   const navigation = useNavigation();
   const route = useRoute();
@@ -246,6 +248,7 @@ export default function CheckoutScreen() {
       setPlacedOrderId(createdOrderId);
 
       if (!isBuyNow) await fetchCart(true);
+      if (user?.role === 'admin') refreshAdminBadges();
 
       const payRes = await API.post('/api/v1/payment/create-order', {
         orderId: createdOrderId,
@@ -284,6 +287,7 @@ export default function CheckoutScreen() {
           await API.post('/api/v1/payment/failure', {
             razorpay_order_id: razorpayOrderId,
           });
+          if (user?.role === 'admin') refreshAdminBadges();
         } catch {
           // non-blocking
         }

@@ -10,6 +10,13 @@ import { createMMKV } from 'react-native-mmkv';
 const mmkv = createMMKV({ id: 'skoolbox' });
 
 const SECRET_KEYS = ['accessToken', 'refreshToken'];
+const SAVED_LOGIN_SERVICE = 'skoolbox-saved-login';
+const SAVED_LOGIN_HINT_KEY = 'savedLoginHint';
+const SAVED_LOGIN_OPTIONS = {
+  service: SAVED_LOGIN_SERVICE,
+  accessible: Keychain.ACCESSIBLE.WHEN_UNLOCKED,
+  cloudSync: true,
+};
 
 const isSecret = key => SECRET_KEYS.includes(key);
 
@@ -82,12 +89,86 @@ const storage = {
   },
 
   // Wipe everything related to the session in one call.
+  // Saved login credentials live under SAVED_LOGIN_SERVICE and intentionally survive logout.
   async clearAuth() {
     await Promise.all([
       storage.removeItem('accessToken'),
       storage.removeItem('refreshToken'),
       storage.removeItem('user'),
     ]);
+  },
+
+  async saveLoginCredentials(loginId, password) {
+    const cleanId = String(loginId || '').trim();
+    if (!cleanId || !password) return false;
+    try {
+      await Keychain.setGenericPassword(cleanId, password, SAVED_LOGIN_OPTIONS);
+      mmkv.set(SAVED_LOGIN_HINT_KEY, cleanId);
+      return true;
+    } catch (err) {
+      console.warn('[storage] Could not save login credentials', err);
+      return false;
+    }
+  },
+
+  async getSavedLoginHint() {
+    const cached = mmkv.getString(SAVED_LOGIN_HINT_KEY);
+    if (cached) return cached;
+    try {
+      const hasSaved = await Keychain.hasGenericPassword(SAVED_LOGIN_OPTIONS);
+      if (!hasSaved) return null;
+      const creds = await Keychain.getGenericPassword(SAVED_LOGIN_OPTIONS);
+      if (creds && creds.username) {
+        mmkv.set(SAVED_LOGIN_HINT_KEY, creds.username);
+        return creds.username;
+      }
+    } catch (err) {
+      console.warn('[storage] Could not check saved login credentials', err);
+    }
+    return null;
+  },
+
+  async getSavedLoginCredentials() {
+    try {
+      const creds = await Keychain.getGenericPassword(SAVED_LOGIN_OPTIONS);
+      if (creds && creds.username && creds.password) {
+        return { loginId: creds.username, password: creds.password };
+      }
+    } catch (err) {
+      console.warn('[storage] Could not read saved login credentials', err);
+    }
+    return null;
+  },
+
+  async clearSavedLoginCredentials() {
+    mmkv.remove(SAVED_LOGIN_HINT_KEY);
+    try {
+      await Keychain.resetGenericPassword(SAVED_LOGIN_OPTIONS);
+    } catch (err) {
+      console.warn('[storage] Could not clear saved login credentials', err);
+    }
+  },
+
+  getCachedQuery(key) {
+    try {
+      const raw = mmkv.getString(`rq:${key}`);
+      if (!raw) return undefined;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && 'data' in parsed) {
+        return parsed;
+      }
+    } catch (err) {
+      console.warn(`[storage] Failed to parse cached query "${key}"`, err);
+    }
+    return undefined;
+  },
+
+  setCachedQuery(key, data) {
+    try {
+      mmkv.set(`rq:${key}`, JSON.stringify({ data, updatedAt: Date.now() }));
+    } catch (err) {
+      console.warn(`[storage] Failed to cache query "${key}"`, err);
+    }
   },
 };
 

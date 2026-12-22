@@ -34,6 +34,7 @@ import {
   User,
   X,
 } from 'lucide-react-native';
+import { useAdmin } from '@/context/AdminContext';
 import { useAppAlert } from '@/context/AlertContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
@@ -97,15 +98,23 @@ const IconButton = ({ label, onPress, children }) => (
   </Pressable>
 );
 
-const MenuRow = ({ Icon, label, onPress, active, color = BLUE }) => (
+const MenuRow = ({ Icon, label, onPress, active, color = BLUE, badge = 0 }) => (
   <Pressable
     onPress={onPress}
     accessibilityRole="button"
+    accessibilityLabel={badge > 0 ? `${label}, ${badge} pending` : label}
     accessibilityState={{ selected: !!active }}
     style={({ pressed }) => [styles.row, (active || pressed) && styles.rowActive]}
   >
     <Icon size={20} color={color} strokeWidth={1.9} />
     <Text style={[styles.rowText, active && { color }]}>{label}</Text>
+    {badge > 0 && (
+      <View style={styles.menuBadge}>
+        <Text style={styles.menuBadgeText} maxFontSizeMultiplier={1} numberOfLines={1}>
+          {badge > 99 ? '99+' : badge}
+        </Text>
+      </View>
+    )}
     <ChevronRight size={16} color="#9CA3AF" />
   </Pressable>
 );
@@ -119,6 +128,7 @@ export default function Navbar({ navigation, route }) {
   const insets = useSafeAreaInsets();
   const { width: screenW } = useWindowDimensions();
   const { user, logout } = useAuth();
+  const { totalBadgeCount, refreshAdminBadges } = useAdmin();
   const { showAlert } = useAppAlert();
   const { cartCount } = useCart();
   const { scrolled, scrollToSection: scrollOnScreen } = useNavbarState();
@@ -132,6 +142,7 @@ export default function Navbar({ navigation, route }) {
   const inputRef = useRef(null);
 
   const isAdmin = user?.role === 'admin';
+  const adminBadgeCount = isAdmin ? totalBadgeCount : 0;
 
   /* ── slide-over menu animation ── */
   const slide = useRef(new Animated.Value(0)).current;
@@ -139,6 +150,7 @@ export default function Navbar({ navigation, route }) {
   const sheetW = Math.min(screenW * 0.88, 380);
 
   const openMenu = () => {
+    if (isAdmin) refreshAdminBadges();
     setMenuMounted(true);
     Animated.timing(slide, { toValue: 1, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
   };
@@ -380,7 +392,9 @@ export default function Navbar({ navigation, route }) {
               <ShoppingCart size={21} color={GREY} />
               {cartCount > 0 && (
                 <View style={styles.countBadge}>
-                  <Text style={styles.countText}>{cartCount > 99 ? '99+' : cartCount}</Text>
+                  <Text style={styles.countText} maxFontSizeMultiplier={1} numberOfLines={1}>
+                    {cartCount > 99 ? '99+' : cartCount}
+                  </Text>
                 </View>
               )}
             </IconButton>
@@ -399,8 +413,18 @@ export default function Navbar({ navigation, route }) {
               </Pressable>
             )}
 
-            <IconButton label="Open menu" onPress={openMenu}>
+            <IconButton
+              label={adminBadgeCount > 0 ? `Open menu, ${adminBadgeCount} pending` : 'Open menu'}
+              onPress={openMenu}
+            >
               <Menu size={22} color={GREY} />
+              {adminBadgeCount > 0 && (
+                <View style={[styles.countBadge, styles.adminCountBadge]}>
+                  <Text style={styles.countText} maxFontSizeMultiplier={1} numberOfLines={1}>
+                    {adminBadgeCount > 99 ? '99+' : adminBadgeCount}
+                  </Text>
+                </View>
+              )}
             </IconButton>
           </View>
         </View>
@@ -493,6 +517,7 @@ export default function Navbar({ navigation, route }) {
                   Icon={ShieldCheck}
                   label="Admin dashboard"
                   color={PURPLE}
+                  badge={adminBadgeCount}
                   onPress={() => closeMenu(() => nav.navigate('Admin'))}
                 />
               )}
@@ -567,8 +592,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 4,
     right: 2,
-    minWidth: 17,
-    height: 17,
+    minWidth: 18,
+    height: 18,
     paddingHorizontal: 4,
     borderRadius: 9,
     alignItems: 'center',
@@ -577,6 +602,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: '#FFFFFF',
   },
+  adminCountBadge: { backgroundColor: '#DC2626' },
   countText: { color: '#FFFFFF', fontSize: 9, fontWeight: '700' },
   avatar: { alignItems: 'center', justifyContent: 'center', borderWidth: 2, overflow: 'hidden' },
   initial: { color: '#FFFFFF', fontWeight: '700' },
@@ -692,6 +718,16 @@ const styles = StyleSheet.create({
   rowActive: { backgroundColor: '#EFF6FF' },
   rowPressed: { backgroundColor: '#F1F5F9' },
   rowText: { flex: 1, fontSize: 14, fontWeight: '600', color: '#1F2937' },
+  menuBadge: {
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#DC2626',
+  },
+  menuBadgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
 
   sheetFooter: { padding: 16, borderTopWidth: 1, borderTopColor: '#EEF2F7' },
   btnPrimary: { flex: 1, minHeight: 44, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: '#2563EB' },

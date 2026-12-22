@@ -19,7 +19,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertCircle,
@@ -33,6 +33,7 @@ import {
   Users,
 } from 'lucide-react-native';
 import API from '@/api/axios';
+import { useAdmin } from '@/context/AdminContext';
 import { useAuth } from '@/context/AuthContext';
 import { TABS } from '@/Admin/constants';
 import Overview from '@/Admin/Overview';
@@ -103,13 +104,14 @@ function IconButton({ label, onPress, disabled, children }) {
 // Shorter names so five tabs fit on a small phone
 const SHORT_LABELS = { overview: 'Home', 'create-order': 'New order' };
 
-function BottomTabs({ activeTab, onChange, pendingCount, bottomInset }) {
+function BottomTabs({ activeTab, onChange, tabBadges = {}, bottomInset }) {
   return (
     <View style={[styles.dockWrap, { paddingBottom: Math.max(bottomInset, 12) }]}>
       <View style={styles.dock} accessibilityRole="tablist">
         {TABS.map(({ id, label, Icon }) => {
           const isActive = activeTab === id;
-          const showBadge = id === 'orders' && pendingCount > 0;
+          const badgeCount = Number(tabBadges[id]) || 0;
+          const showBadge = badgeCount > 0;
           return (
             <Pressable
               key={id}
@@ -117,7 +119,7 @@ function BottomTabs({ activeTab, onChange, pendingCount, bottomInset }) {
               accessibilityRole="tab"
               accessibilityState={{ selected: isActive }}
               accessibilityLabel={
-                showBadge ? `${label}, ${pendingCount} pending` : label
+                showBadge ? `${label}, ${badgeCount} pending` : label
               }
               style={({ pressed }) => [styles.tab, pressed && styles.pressed]}
             >
@@ -129,8 +131,8 @@ function BottomTabs({ activeTab, onChange, pendingCount, bottomInset }) {
                 />
                 {showBadge && (
                   <View style={styles.badge}>
-                    <Text style={styles.badgeText} maxFontSizeMultiplier={1}>
-                      {pendingCount > 99 ? '99+' : pendingCount}
+                    <Text style={styles.badgeText} maxFontSizeMultiplier={1} numberOfLines={1}>
+                      {badgeCount > 99 ? '99+' : badgeCount}
                     </Text>
                   </View>
                 )}
@@ -318,7 +320,9 @@ class TabErrorBoundary extends React.Component {
 export default function AdminScreen() {
   const { user, loading: authLoading } = useAuth();
   const navigation = useNavigation();
+  const route = useRoute();
   const isAdmin = user?.role === 'admin';
+  const requestedTab = route.params?.initialTab;
 
   useEffect(() => {
     if (authLoading || isAdmin) return;
@@ -335,15 +339,24 @@ export default function AdminScreen() {
 
   if (!isAdmin) return null;
 
-  return <AdminDashboard user={user} />;
+  return <AdminDashboard user={user} requestedTab={requestedTab} />;
 }
 
-function AdminDashboard({ user }) {
+function AdminDashboard({ user, requestedTab }) {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const reduceMotionRef = useReduceMotionRef();
+  const { tabBadges, syncTabBadge } = useAdmin();
 
-  const [activeTab, setActiveTab] = useState('overview');
+  const [activeTab, setActiveTab] = useState(() =>
+    TABS.some((t) => t.id === requestedTab) ? requestedTab : 'overview',
+  );
+
+  useEffect(() => {
+    if (requestedTab && TABS.some((t) => t.id === requestedTab)) {
+      setActiveTab(requestedTab);
+    }
+  }, [requestedTab]);
   const [stats, setStats] = useState({});
   const [statsLoading, setStatsLoading] = useState(true);
   const [statsError, setStatsError] = useState(false);
@@ -373,10 +386,13 @@ function AdminDashboard({ user }) {
     if (Object.keys(next).length > 0) {
       setStats((prev) => ({ ...prev, ...next }));
       setUpdatedAt(new Date());
+      if (next.pendingOrders !== undefined) {
+        syncTabBadge('orders', next.pendingOrders);
+      }
     }
     setStatsError(failed);
     setStatsLoading(false);
-  }, []);
+  }, [syncTabBadge]);
 
   const refreshStats = useCallback(async () => {
     setRefreshing(true);
@@ -430,7 +446,8 @@ function AdminDashboard({ user }) {
     toastTimerRef.current = setTimeout(() => setToast(null), 3500);
   }, []);
 
-  const pendingCount = Number(stats.pendingOrders) || 0;
+  const pendingCount = Number(tabBadges.orders ?? stats.pendingOrders) || 0;
+  const resolvedTabBadges = { ...tabBadges, orders: pendingCount };
   const hasStats = Object.keys(stats).length > 0;
   const isOverview = activeTab === 'overview';
   const activeLabel = TABS.find((t) => t.id === activeTab)?.label;
@@ -537,7 +554,11 @@ function AdminDashboard({ user }) {
                 <Orders showToast={showToast} onStatsChange={fetchStats} />
               )}
               {activeTab === 'create-order' && (
-                <CreateOrder showToast={showToast} onOrderCreated={fetchStats} />
+                <CreateOrder
+                  showToast={showToast}
+                  onOrderCreated={fetchStats}
+                  onStatsChange={fetchStats}
+                />
               )}
               {activeTab === 'products' && (
                 <Products showToast={showToast} onStatsChange={fetchStats} />
@@ -557,7 +578,7 @@ function AdminDashboard({ user }) {
         <BottomTabs
           activeTab={activeTab}
           onChange={setActiveTab}
-          pendingCount={pendingCount}
+          tabBadges={resolvedTabBadges}
           bottomInset={insets.bottom}
         />
       )}

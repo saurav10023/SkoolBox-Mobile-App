@@ -1,6 +1,9 @@
 package com.skoolbox
 
 import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Build
 import com.facebook.react.PackageList
 import com.facebook.react.ReactApplication
 import com.facebook.react.ReactHost
@@ -22,6 +25,29 @@ class MainApplication : Application(), ReactApplication {
 
   override fun onCreate() {
     super.onCreate()
+    createNotificationChannels()
     loadReactNative(this)
+  }
+
+  private fun createNotificationChannels() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val manager = getSystemService(NotificationManager::class.java) ?: return
+      val ordersChannel = NotificationChannel(
+        "orders",
+        "Order Updates",
+        NotificationManager.IMPORTANCE_HIGH
+      ).apply {
+        description = "Notifications for order confirmations, shipping, and refunds"
+      }
+      val adminChannel = NotificationChannel(
+        "admin_alerts",
+        "Admin Alerts",
+        NotificationManager.IMPORTANCE_HIGH
+      ).apply {
+        description = "Notifications for new orders and low stock alerts"
+      }
+      manager.createNotificationChannel(ordersChannel)
+      manager.createNotificationChannel(adminChannel)
+    }
   }
 }

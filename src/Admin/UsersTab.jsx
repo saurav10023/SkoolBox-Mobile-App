@@ -414,6 +414,10 @@ export default function UsersTab({ showToast, onStatsChange }) {
             placeholder="e.g. john_doe"
             placeholderTextColor="#9CA3AF"
             autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="off"
+            importantForAutofill="no"
+            textContentType="none"
             value={createData.username}
             onChangeText={username => setCreateData(prev => ({ ...prev, username }))}
             style={styles.input}
@@ -423,6 +427,9 @@ export default function UsersTab({ showToast, onStatsChange }) {
           <TextInput
             keyboardType="phone-pad"
             maxLength={10}
+            autoComplete="off"
+            importantForAutofill="no"
+            textContentType="none"
             placeholder="10-digit number"
             placeholderTextColor="#9CA3AF"
             value={createData.mobileNumber}
@@ -452,6 +459,10 @@ export default function UsersTab({ showToast, onStatsChange }) {
               placeholder="Min. 6 characters"
               placeholderTextColor="#9CA3AF"
               autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="off"
+              importantForAutofill="no"
+              textContentType="none"
               value={createData.password}
               onChangeText={password => setCreateData(prev => ({ ...prev, password }))}
               style={[styles.input, styles.passInput]}
@@ -486,6 +497,10 @@ export default function UsersTab({ showToast, onStatsChange }) {
           <TextInput
             keyboardType="email-address"
             autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="off"
+            importantForAutofill="no"
+            textContentType="none"
             placeholder="user@email.com"
             placeholderTextColor="#9CA3AF"
             value={createData.email}
@@ -736,6 +751,10 @@ export default function UsersTab({ showToast, onStatsChange }) {
                 placeholder="New password"
                 placeholderTextColor="#9CA3AF"
                 autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="off"
+                importantForAutofill="no"
+                textContentType="none"
                 value={newPassword}
                 onChangeText={setNewPassword}
                 style={[styles.input, styles.passInput]}

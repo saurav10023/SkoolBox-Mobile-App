@@ -669,7 +669,9 @@ export default function Orders({ showToast, onStatsChange }) {
           />
           {activeFilterCount > 0 && (
             <View style={styles.filterCountBadge}>
-              <Text style={styles.filterCountText}>{activeFilterCount}</Text>
+              <Text style={styles.filterCountText} maxFontSizeMultiplier={1} numberOfLines={1}>
+                {activeFilterCount}
+              </Text>
             </View>
           )}
         </Pressable>
@@ -1022,7 +1024,7 @@ const styles = StyleSheet.create({
   searchInput: { flex: 1, fontSize: 14, color: '#1F2937', paddingVertical: 0 },
   filterBtn: { width: 48, height: 48, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7' },
   filterBtnActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
-  filterCountBadge: { position: 'absolute', top: -2, right: -2, minWidth: 18, height: 18, borderRadius: 999, backgroundColor: '#DC2626', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#FFFFFF' },
+  filterCountBadge: { position: 'absolute', top: -2, right: -2, minWidth: 18, height: 18, paddingHorizontal: 4, borderRadius: 999, backgroundColor: '#DC2626', alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: '#FFFFFF' },
   filterCountText: { fontSize: 10, fontWeight: '700', color: '#FFFFFF' },
 
   dropdown: { borderRadius: 22, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7', padding: 8, gap: 4 },

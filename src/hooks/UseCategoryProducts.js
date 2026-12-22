@@ -1,107 +1,66 @@
 // src/hooks/UseCategoryProducts.js
-// Shared fetch for Bag / Socks / Uniform (GET /api/v1/products?category=...)
-import { useCallback, useEffect, useRef, useState } from 'react';
+// Shared React Query + MMKV-cached fetch for Bag / Socks / Uniform (GET /api/v1/products?category=...)
+import { useCallback, useRef, useState } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
+import { useQuery } from '@tanstack/react-query';
 import API, { getErrorMessage } from '@/api/axios';
+import storage from '@/utils/storage';
 
-const RETRY_DELAYS_MS = [2000, 4000, 6000];
-
-const isTransientError = err => {
-  if (!err?.response) return true; // network error / timeout (e.g. cold start)
-  const status = err.response.status;
-  return status >= 500 || status === 429;
-};
+const EMPTY_LIST = [];
 
 export default function useCategoryProducts(category, failMessage) {
-  const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const cacheKey = `products:category:${category}`;
+  const [manualError, setManualError] = useState('');
+  const initialCacheRef = useRef(undefined);
+  if (initialCacheRef.current === undefined) {
+    initialCacheRef.current = storage.getCachedQuery(cacheKey) || null;
+  }
 
-  const requestIdRef = useRef(0);
-  const mountedRef = useRef(true);
-  const retryTimerRef = useRef(null);
-  const productsLenRef = useRef(0);
-  productsLenRef.current = products.length;
-  const hasErrorRef = useRef(false);
-  hasErrorRef.current = !!error;
-
-  const clearRetryTimer = useCallback(() => {
-    if (retryTimerRef.current) {
-      clearTimeout(retryTimerRef.current);
-      retryTimerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      clearRetryTimer();
-    };
-  }, [clearRetryTimer]);
-
-  const fetchProducts = useCallback(
-    async ({ autoRetry = true, silent = false, attempt = 0 } = {}) => {
-      clearRetryTimer();
-      const requestId = ++requestIdRef.current;
-
-      if (!silent && productsLenRef.current === 0) {
-        setLoading(true);
-      }
-      setError('');
-
-      try {
-        const res = await API.get('/api/v1/products', {
-          params: { category, available: 'true' },
-        });
-        if (!mountedRef.current || requestId !== requestIdRef.current) return true;
-        setProducts(res.data.data || []);
-        setLoading(false);
-        return true;
-      } catch (err) {
-        if (!mountedRef.current || requestId !== requestIdRef.current) return false;
-
-        if (autoRetry && isTransientError(err) && attempt < RETRY_DELAYS_MS.length) {
-          const delay = RETRY_DELAYS_MS[attempt];
-          retryTimerRef.current = setTimeout(() => {
-            if (mountedRef.current && requestId === requestIdRef.current) {
-              fetchProducts({ autoRetry: true, silent: true, attempt: attempt + 1 });
-            }
-          }, delay);
-          return false;
-        }
-
-        console.warn(`[products:${category}] fetch failed`, {
-          message: err?.message,
-          code: err?.code,
-          status: err?.response?.status,
-          url: err?.config ? `${err.config.baseURL || ''}${err.config.url || ''}` : undefined,
-        });
-        setError(getErrorMessage(err, failMessage));
-        setLoading(false);
-        return false;
-      }
+  const query = useQuery({
+    queryKey: ['products', 'category', category],
+    queryFn: async () => {
+      const res = await API.get('/api/v1/products', {
+        params: { category, available: 'true' },
+      });
+      const list = res.data?.data || [];
+      storage.setCachedQuery(cacheKey, list);
+      return list;
     },
-    [category, failMessage, clearRetryTimer],
-  );
+    initialData: initialCacheRef.current?.data,
+    initialDataUpdatedAt: initialCacheRef.current?.updatedAt ?? 0,
+  });
 
-  useEffect(() => {
-    fetchProducts({ autoRetry: true });
-  }, [fetchProducts]);
+  const products = query.data ?? EMPTY_LIST;
+  const hasProducts = products.length > 0;
+  const isErrorRef = useRef(false);
+  isErrorRef.current = query.isError;
 
-  // If a section is still in an error state when returning to Home, retry automatically
+  // Retry automatically on focus if a section has no data and failed earlier
   useFocusEffect(
     useCallback(() => {
-      if (hasErrorRef.current) {
-        fetchProducts({ autoRetry: true });
+      if (isErrorRef.current) {
+        query.refetch();
       }
-    }, [fetchProducts]),
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [query.refetch]),
   );
 
-  const refetch = useCallback(
-    () => fetchProducts({ autoRetry: false, silent: productsLenRef.current > 0 }),
-    [fetchProducts],
-  );
+  const refetch = useCallback(async () => {
+    setManualError('');
+    const result = await query.refetch();
+    if (result.isError) {
+      setManualError(getErrorMessage(result.error, failMessage));
+      return false;
+    }
+    return true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query.refetch, failMessage]);
+
+  const error =
+    manualError ||
+    (!hasProducts && query.isError ? getErrorMessage(query.error, failMessage) : '');
+
+  const loading = query.isPending && !hasProducts;
 
   return { products, loading, error, refetch };
 }

@@ -2,12 +2,13 @@
 // POST /api/v1/users/login with { loginId, password }.
 // Restyled to the Skool Box mobile UI style guide.
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Eye, EyeOff, Lock, ShieldCheck, Truck, User } from 'lucide-react-native';
+import { Check, Eye, EyeOff, Lock, ShieldCheck, Truck, User, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import API, { getErrorMessage } from '@/api/axios';
 import { useAuth } from '@/context/AuthContext';
+import storage from '@/utils/storage';
 import Reveal from '@/components/Reveal';
 import { AuthHero, C, ErrorBox, Field, LinkText, PrimaryButton } from '@/components/AuthKit';
 
@@ -19,22 +20,42 @@ export default function LoginScreen({ navigation }) {
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [rememberLogin, setRememberLogin] = useState(true);
+  const [savedLoginId, setSavedLoginId] = useState(null);
+  const [quickLoggingIn, setQuickLoggingIn] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   const isReady = loginId.trim().length > 0 && password.length > 0;
 
+  useEffect(() => {
+    let cancelled = false;
+    storage.getSavedLoginHint().then(hint => {
+      if (!cancelled && hint) setSavedLoginId(hint);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const handleLogin = async () => {
-    if (!isReady || submitting) return;
+    if (!isReady || submitting || quickLoggingIn) return;
+    const trimmedId = loginId.trim();
     setError('');
     setSubmitting(true);
     try {
       const res = await API.post(
         '/api/v1/users/login',
-        { loginId: loginId.trim(), password },
+        { loginId: trimmedId, password },
         { _skipAuthRedirect: true },
       );
       await login(res.data.data); // { user, accessToken, refreshToken }
+
+      if (rememberLogin) {
+        await storage.saveLoginCredentials(trimmedId, password);
+      } else {
+        await storage.clearSavedLoginCredentials();
+      }
 
       if (navigation.canGoBack()) navigation.goBack();
       else navigation.replace('Home');
@@ -43,6 +64,49 @@ export default function LoginScreen({ navigation }) {
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const handleQuickLogin = async () => {
+    if (submitting || quickLoggingIn) return;
+    setError('');
+    setQuickLoggingIn(true);
+    try {
+      const creds = await storage.getSavedLoginCredentials();
+      if (!creds) {
+        await storage.clearSavedLoginCredentials();
+        setSavedLoginId(null);
+        setError('Saved login could not be read. Please log in with your password.');
+        return;
+      }
+
+      const res = await API.post(
+        '/api/v1/users/login',
+        { loginId: creds.loginId, password: creds.password },
+        { _skipAuthRedirect: true },
+      );
+      await login(res.data.data);
+
+      if (navigation.canGoBack()) navigation.goBack();
+      else navigation.replace('Home');
+    } catch (err) {
+      const status = err?.response?.status;
+      if (status === 401 || status === 409) {
+        const prefillId = savedLoginId || '';
+        await storage.clearSavedLoginCredentials();
+        setSavedLoginId(null);
+        if (prefillId) setLoginId(prefillId);
+        setError('Your saved password is no longer valid. Please enter your password.');
+      } else {
+        setError(getErrorMessage(err, "Couldn't log you in. Try again."));
+      }
+    } finally {
+      setQuickLoggingIn(false);
+    }
+  };
+
+  const handleForgetSaved = async () => {
+    await storage.clearSavedLoginCredentials();
+    setSavedLoginId(null);
   };
 
   return (
@@ -74,6 +138,45 @@ export default function LoginScreen({ navigation }) {
 
               <ErrorBox message={error} />
 
+              {!!savedLoginId && (
+                <View style={styles.quickCard}>
+                  <View style={styles.quickTop}>
+                    <View style={styles.quickIcon}>
+                      <User size={16} color={C.surface} strokeWidth={2} />
+                    </View>
+                    <View style={styles.flex1}>
+                      <Text style={styles.quickLabel}>Saved account</Text>
+                      <Text style={styles.quickId} numberOfLines={1}>
+                        {savedLoginId}
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={handleForgetSaved}
+                      disabled={quickLoggingIn}
+                      hitSlop={10}
+                      accessibilityRole="button"
+                      accessibilityLabel="Remove saved account"
+                      style={({ pressed }) => [styles.forgetBtn, pressed && styles.linkPressed]}
+                    >
+                      <X size={15} color={C.muted} strokeWidth={2} />
+                    </Pressable>
+                  </View>
+
+                  <PrimaryButton
+                    label={quickLoggingIn ? 'Logging in…' : 'Continue in one tap'}
+                    onPress={handleQuickLogin}
+                    disabled={submitting}
+                    loading={quickLoggingIn}
+                  />
+
+                  <View style={styles.orRow}>
+                    <View style={styles.orLine} />
+                    <Text style={styles.orText}>or enter another account</Text>
+                    <View style={styles.orLine} />
+                  </View>
+                </View>
+              )}
+
               <Field
                 label="Mobile number or username"
                 icon={User}
@@ -86,6 +189,7 @@ export default function LoginScreen({ navigation }) {
                 autoCorrect={false}
                 autoComplete="username"
                 textContentType="username"
+                importantForAutofill="yes"
                 placeholder="9876543210 or username"
                 returnKeyType="next"
                 blurOnSubmit={false}
@@ -112,6 +216,7 @@ export default function LoginScreen({ navigation }) {
                   autoCapitalize="none"
                   autoComplete="password"
                   textContentType="password"
+                  importantForAutofill="yes"
                   placeholder="Your password"
                   returnKeyType="done"
                   onSubmitEditing={handleLogin}
@@ -132,10 +237,23 @@ export default function LoginScreen({ navigation }) {
                 />
               </View>
 
+              <Pressable
+                onPress={() => setRememberLogin(r => !r)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: rememberLogin }}
+                hitSlop={8}
+                style={styles.rememberRow}
+              >
+                <View style={[styles.checkbox, rememberLogin && styles.checkboxChecked]}>
+                  {rememberLogin && <Check size={12} color={C.surface} strokeWidth={2.5} />}
+                </View>
+                <Text style={styles.rememberText}>Save password securely for one-tap login</Text>
+              </Pressable>
+
               <PrimaryButton
                 label="Log in"
                 onPress={handleLogin}
-                disabled={!isReady}
+                disabled={!isReady || quickLoggingIn}
                 loading={submitting}
               />
             </View>
@@ -193,4 +311,66 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   footerText: { fontSize: 13, color: C.muted },
+
+  quickCard: {
+    gap: 12,
+    padding: 12,
+    borderRadius: 16,
+    backgroundColor: C.primarySoft,
+    borderWidth: 1,
+    borderColor: '#DBEAFE',
+  },
+  quickTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  quickIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: C.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickLabel: { fontSize: 11, fontWeight: '600', color: C.primary },
+  quickId: { fontSize: 14, fontWeight: '800', color: C.text },
+  forgetBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 999,
+    backgroundColor: C.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  orRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 2,
+  },
+  orLine: { flex: 1, height: 1, backgroundColor: '#DBEAFE' },
+  orText: { fontSize: 11, fontWeight: '600', color: C.muted },
+  rememberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    alignSelf: 'flex-start',
+  },
+  checkbox: {
+    width: 20,
+    height: 20,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: '#CBD5E1',
+    backgroundColor: C.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkboxChecked: {
+    backgroundColor: C.primary,
+    borderColor: C.primary,
+  },
+  rememberText: { fontSize: 13, fontWeight: '500', color: C.textSecondary },
+  linkPressed: { opacity: 0.6 },
 });

@@ -28,11 +28,13 @@ import {
   ShoppingBag,
   Trash2,
   Truck,
+  UserCog,
   XCircle,
 } from 'lucide-react-native';
 import API, { getErrorMessage } from '@/api/axios';
 import RazorpayCheckout from 'react-native-razorpay';
 import { generateInvoice } from '@/utils/generateInvoice';
+import { useAdmin } from '@/context/AdminContext';
 import { useAppAlert } from '@/context/AlertContext';
 import { useAuth } from '@/context/AuthContext';
 import Footer from '@/components/Footer';
@@ -183,6 +185,7 @@ export default function OrderDetailScreen() {
   const id = useRoute().params?.id;
   const navigation = useNavigation();
   const { user, loading: authLoading } = useAuth();
+  const { refreshAdminBadges } = useAdmin();
   const { showAlert } = useAppAlert();
   const scrollRef = useRef(null);
 
@@ -238,6 +241,7 @@ export default function OrderDetailScreen() {
       const res = await API.patch(`/api/v1/orders/${id}/cancel`);
       setOrder(res.data.data);
       setCancelSuccess('Order cancelled.');
+      if (user?.role === 'admin') refreshAdminBadges();
     } catch (err) {
       setCancelError(getErrorMessage(err, "Couldn't cancel this order."));
     } finally {
@@ -250,6 +254,7 @@ export default function OrderDetailScreen() {
     setDeleteError('');
     try {
       await API.delete(`/api/v1/orders/${id}`);
+      if (user?.role === 'admin') refreshAdminBadges();
       navigation.navigate('Profile', { orderDeleted: true });
     } catch (err) {
       setDeleteError(getErrorMessage(err, "Couldn't delete this order."));
@@ -295,6 +300,7 @@ export default function OrderDetailScreen() {
             razorpay_order_id: razorpayOrderId,
           });
           if (failRes.data?.data) setOrder(failRes.data.data);
+          if (user?.role === 'admin') refreshAdminBadges();
           setPaymentError('Payment cancelled. Your order has been cancelled.');
         } catch {
           setPaymentError('Something went wrong. Contact support.');
@@ -309,6 +315,7 @@ export default function OrderDetailScreen() {
           razorpay_signature: paymentResponse.razorpay_signature,
         });
         setOrder(verifyRes.data.data);
+        if (user?.role === 'admin') refreshAdminBadges();
       } catch {
         setPaymentError("Couldn't verify your payment. Contact support.");
       }
@@ -433,6 +440,14 @@ export default function OrderDetailScreen() {
                       {prettyStatus(order.paymentStatus)}
                     </Text>
                   </View>
+                  {order.createdByAdmin && (
+                    <View style={[styles.badge, styles.adminOriginBadge]}>
+                      <UserCog size={12} color={C.primary} strokeWidth={1.9} />
+                      <Text style={[styles.badgeText, styles.adminOriginText]}>
+                        Created by Admin
+                      </Text>
+                    </View>
+                  )}
                 </View>
               </View>
             </View>
@@ -856,6 +871,8 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
   badgeText: { fontSize: 11, fontWeight: '700', textTransform: 'capitalize' },
+  adminOriginBadge: { backgroundColor: C.primarySoft },
+  adminOriginText: { color: C.primary, textTransform: 'none' },
 
   feedback: {
     flexDirection: 'row',

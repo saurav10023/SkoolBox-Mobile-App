@@ -20,10 +20,13 @@ import {
   Plus,
   RefreshCw,
   Trash2,
+  Users,
 } from 'lucide-react-native';
 import API from '@/api/axios';
+import { queryClient } from '@/api/queryClient';
 import Pulse from '@/components/Pulse';
 import ConfirmModal from './ConfirmModal';
+import ProductBuyersModal from './ProductBuyersModal';
 import ProductModal from './ProductModal';
 import StockModal from './StockModal';
 
@@ -49,6 +52,7 @@ const ProductRowCard = ({
   onToggle,
   onEdit,
   onStock,
+  onBuyers,
   onToggleAvailability,
   onDelete,
 }) => {
@@ -189,6 +193,10 @@ const ProductRowCard = ({
               <RefreshCw size={16} color="#374151" />
               <Text style={styles.actionBtnText}>Stock</Text>
             </Pressable>
+            <Pressable onPress={() => onBuyers(product)} style={styles.actionBtn}>
+              <Users size={16} color="#374151" />
+              <Text style={styles.actionBtnText}>Buyers</Text>
+            </Pressable>
             <Pressable
               onPress={() => onToggleAvailability(product)}
               accessibilityRole="button"
@@ -223,6 +231,7 @@ export default function Products({ showToast, onStatsChange }) {
   const [editProduct, setEditProduct] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
   const [stockProduct, setStockProduct] = useState(null);
+  const [buyersProduct, setBuyersProduct] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const [expandedIds, setExpandedIds] = useState(() => new Set());
   const [openCategory, setOpenCategory] = useState(null);
@@ -246,11 +255,18 @@ export default function Products({ showToast, onStatsChange }) {
     fetchProducts();
   }, [fetchProducts]);
 
+  const handleProductSaved = useCallback(() => {
+    fetchProducts();
+    onStatsChange?.();
+    queryClient.invalidateQueries({ queryKey: ['products'] });
+  }, [fetchProducts, onStatsChange]);
+
   const handleDelete = async id => {
     try {
       await API.delete(`/api/v1/products/${id}`);
       setProducts(prev => prev.filter(p => p._id !== id));
       onStatsChange?.();
+      queryClient.invalidateQueries({ queryKey: ['products'] });
       showToast('Product deleted', 'success');
     } catch {
       showToast('Failed to delete product', 'error');
@@ -268,6 +284,7 @@ export default function Products({ showToast, onStatsChange }) {
         ),
       );
       onStatsChange?.();
+      queryClient.invalidateQueries({ queryKey: ['products'] });
       showToast(`Product ${res.data.data.isAvailable ? 'enabled' : 'disabled'}`, 'success');
     } catch {
       showToast('Failed to toggle availability', 'error');
@@ -466,6 +483,7 @@ export default function Products({ showToast, onStatsChange }) {
                   onToggle={() => toggleExpanded(product._id)}
                   onEdit={setEditProduct}
                   onStock={setStockProduct}
+                  onBuyers={setBuyersProduct}
                   onToggleAvailability={handleToggle}
                   onDelete={setConfirm}
                 />
@@ -478,10 +496,7 @@ export default function Products({ showToast, onStatsChange }) {
       {showAddModal && (
         <ProductModal
           onClose={() => setShowAddModal(false)}
-          onSave={() => {
-            fetchProducts();
-            onStatsChange?.();
-          }}
+          onSave={handleProductSaved}
           showToast={showToast}
         />
       )}
@@ -489,10 +504,7 @@ export default function Products({ showToast, onStatsChange }) {
         <ProductModal
           product={editProduct}
           onClose={() => setEditProduct(null)}
-          onSave={() => {
-            fetchProducts();
-            onStatsChange?.();
-          }}
+          onSave={handleProductSaved}
           showToast={showToast}
         />
       )}
@@ -500,11 +512,14 @@ export default function Products({ showToast, onStatsChange }) {
         <StockModal
           product={stockProduct}
           onClose={() => setStockProduct(null)}
-          onSave={() => {
-            fetchProducts();
-            onStatsChange?.();
-          }}
+          onSave={handleProductSaved}
           showToast={showToast}
+        />
+      )}
+      {buyersProduct && (
+        <ProductBuyersModal
+          product={buyersProduct}
+          onClose={() => setBuyersProduct(null)}
         />
       )}
       {confirm && (

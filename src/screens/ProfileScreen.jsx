@@ -39,8 +39,10 @@ import {
 } from 'lucide-react-native';
 import { launchImageLibrary } from 'react-native-image-picker';
 import API, { getErrorMessage } from '@/api/axios';
+import { useAdmin } from '@/context/AdminContext';
 import { useAppAlert } from '@/context/AlertContext';
 import { useAuth } from '@/context/AuthContext';
+import storage from '@/utils/storage';
 import Footer from '@/components/Footer';
 import Pulse from '@/components/Pulse';
 import Reveal from '@/components/Reveal';
@@ -81,6 +83,7 @@ const formatOrderDate = dateStr => {
 export default function ProfileScreen() {
   const navigation = useNavigation();
   const { user, setUser } = useAuth();
+  const { totalBadgeCount, refreshAdminBadges } = useAdmin();
   const { showAlert } = useAppAlert();
   const scrollRef = useRef(null);
 
@@ -115,11 +118,17 @@ export default function ProfileScreen() {
   const ordersLoadedRef = useRef(false);
   const addressesLoadedRef = useRef(false);
   const userId = user?._id;
+  const isAdmin = user?.role === 'admin';
+  const adminBadgeCount = isAdmin ? totalBadgeCount : 0;
 
   useFocusEffect(
     useCallback(() => {
       if (!userId) return undefined;
       let cancelled = false;
+
+      if (isAdmin) {
+        refreshAdminBadges();
+      }
 
       if (!ordersLoadedRef.current) setLoadingOrders(true);
       setOrdersError('');
@@ -155,7 +164,7 @@ export default function ProfileScreen() {
       return () => {
         cancelled = true;
       };
-    }, [userId]),
+    }, [userId, isAdmin, refreshAdminBadges]),
   );
 
   const handleEditStart = () => {
@@ -274,6 +283,14 @@ export default function ProfileScreen() {
         oldPassword: passwordData.oldPassword,
         newPassword: passwordData.newPassword,
       });
+      const savedHint = await storage.getSavedLoginHint();
+      if (
+        savedHint &&
+        (savedHint.toLowerCase() === user?.username?.toLowerCase() ||
+          savedHint === user?.mobileNumber)
+      ) {
+        await storage.saveLoginCredentials(savedHint, passwordData.newPassword);
+      }
       setPasswordSuccess('Password changed successfully');
       setPasswordData({ oldPassword: '', newPassword: '' });
       setShowPasswordSection(false);
@@ -393,13 +410,26 @@ export default function ProfileScreen() {
                 )}
               </View>
 
-              {user.role === 'admin' && (
+              {isAdmin && (
                 <Pressable
                   onPress={() => navigation.navigate('Admin')}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    adminBadgeCount > 0
+                      ? `Admin dashboard, ${adminBadgeCount} pending`
+                      : 'Admin dashboard'
+                  }
                   style={({ pressed }) => [styles.adminRow, pressed && styles.pressed]}
                 >
                   <ShieldCheck size={18} color={PURPLE} />
                   <Text style={styles.adminText}>Admin dashboard</Text>
+                  {adminBadgeCount > 0 && (
+                    <View style={styles.adminBadge}>
+                      <Text style={styles.adminBadgeText} maxFontSizeMultiplier={1} numberOfLines={1}>
+                        {adminBadgeCount > 99 ? '99+' : adminBadgeCount}
+                      </Text>
+                    </View>
+                  )}
                   <ChevronRight size={16} color={PURPLE} />
                 </Pressable>
               )}
@@ -574,6 +604,9 @@ export default function ProfileScreen() {
                           setPasswordData(prev => ({ ...prev, oldPassword }))
                         }
                         autoCapitalize="none"
+                        autoComplete="password"
+                        textContentType="password"
+                        importantForAutofill="yes"
                         style={[styles.input, styles.passwordInput]}
                       />
                       <Pressable
@@ -599,6 +632,9 @@ export default function ProfileScreen() {
                           setPasswordData(prev => ({ ...prev, newPassword }))
                         }
                         autoCapitalize="none"
+                        autoComplete="password-new"
+                        textContentType="newPassword"
+                        importantForAutofill="yes"
                         style={[styles.input, styles.passwordInput]}
                       />
                       <Pressable
@@ -901,6 +937,14 @@ export default function ProfileScreen() {
                                 </Text>
                               </View>
                             )}
+                            {order.createdByAdmin && (
+                              <View style={[styles.statusBadge, styles.adminOriginBadge]}>
+                                <ShieldCheck size={11} color={BLUE} />
+                                <Text style={[styles.statusText, styles.adminOriginText]}>
+                                  Created by Admin
+                                </Text>
+                              </View>
+                            )}
                           </View>
 
                           <View style={styles.orderMetaRow}>
@@ -992,6 +1036,16 @@ const styles = StyleSheet.create({
   subText: { marginTop: 2, fontSize: 12, color: '#6B7280' },
   adminRow: { ...row, gap: 10, minHeight: 46, paddingHorizontal: 12, borderRadius: 12, backgroundColor: '#FAF5FF' },
   adminText: { flex: 1, fontSize: 14, fontWeight: '600', color: PURPLE },
+  adminBadge: {
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 6,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#DC2626',
+  },
+  adminBadgeText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
 
   feedbackTile: { ...row, ...box, gap: 8, padding: 12 },
   feedbackText: { flex: 1, fontSize: 13, fontWeight: '500' },
@@ -1086,6 +1140,8 @@ const styles = StyleSheet.create({
   orderNum: { fontSize: 14, fontWeight: '700', color: '#111827' },
   statusBadge: { ...row, gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
   statusText: { fontSize: 11, fontWeight: '700' },
+  adminOriginBadge: { backgroundColor: '#EFF6FF' },
+  adminOriginText: { color: BLUE },
   orderMetaRow: { ...row, flexWrap: 'wrap', gap: 6, marginTop: 6 },
   orderMeta: { fontSize: 12, color: '#6B7280' },
   orderRight: { ...row, gap: 6 },
