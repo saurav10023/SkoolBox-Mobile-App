@@ -1,15 +1,13 @@
 // src/components/ProductCard.jsx
-import React, { memo, useState } from 'react';
+import React, { memo, useCallback } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { ChevronRight, ShoppingBag } from 'lucide-react-native';
 import Pulse from '@/components/Pulse';
-import Reveal from '@/components/Reveal';
 import { getMinPrice, isProductOutOfStock, isSetProduct } from '@/utils/product';
 
-function ProductCard({ product, index, width, showSetBadge = false, FallbackIcon = ShoppingBag }) {
+function ProductCard({ product, width, showSetBadge = false, FallbackIcon = ShoppingBag }) {
   const navigation = useNavigation();
-  const [loaded, setLoaded] = useState(false);
 
   const minPrice = getMinPrice(product);
   const outOfStock = isProductOutOfStock(product);
@@ -19,95 +17,88 @@ function ProductCard({ product, index, width, showSetBadge = false, FallbackIcon
   const totalStock = (product.sizes ?? []).reduce((sum, v) => sum + Number(v.stock || 0), 0);
   const lowStock = !outOfStock && totalStock > 0 && totalStock <= 5;
 
-  const open = () => navigation.navigate('ProductDetail', { id: product._id });
+  const open = useCallback(
+    () => navigation.navigate('ProductDetail', { id: product._id }),
+    [navigation, product._id],
+  );
 
   return (
-    <Reveal delay={Math.min(index, 5) * 60}>
-      <Pressable
-        onPress={open}
-        accessibilityRole="button"
-        accessibilityLabel={`${product.name}${outOfStock ? ', out of stock' : ''}`}
-        style={({ pressed }) => [styles.card, { width }, pressed && styles.pressed]}
-      >
-        <View style={styles.imageWrap}>
-          {image ? (
-            <>
-              {!loaded && (
-                <View style={styles.fill}>
-                  <Pulse style={{ flex: 1 }} />
-                </View>
-              )}
-              <Image
-                source={{ uri: image }}
-                style={[styles.fill, { opacity: loaded ? 1 : 0 }]}
-                resizeMode="cover"
-                onLoad={() => setLoaded(true)}
-                onError={() => setLoaded(true)}
-              />
-            </>
-          ) : (
-            <View style={styles.center}>
-              <FallbackIcon size={32} color="#93C5FD" />
-            </View>
-          )}
+    <Pressable
+      onPress={open}
+      accessibilityRole="button"
+      accessibilityLabel={`${product.name}${outOfStock ? ', out of stock' : ''}`}
+      style={({ pressed }) => [styles.card, { width }, pressed && styles.pressed]}
+    >
+      <View style={styles.imageWrap}>
+        {image ? (
+          <Image
+            source={{ uri: image }}
+            style={styles.fill}
+            resizeMode="cover"
+            fadeDuration={150}
+          />
+        ) : (
+          <View style={styles.center}>
+            <FallbackIcon size={32} color="#93C5FD" />
+          </View>
+        )}
 
-          {outOfStock && <View style={[styles.fill, styles.dim]} />}
+        {outOfStock && <View style={[styles.fill, styles.dim]} />}
 
-          {(outOfStock || isSet) && (
-            <View style={[styles.badge, outOfStock && styles.badgeOut]}>
-              <Text style={styles.badgeText}>{outOfStock ? 'Sold out' : 'Set'}</Text>
-            </View>
-          )}
+        {(outOfStock || isSet) && (
+          <View style={[styles.badge, outOfStock && styles.badgeOut]}>
+            <Text style={styles.badgeText}>{outOfStock ? 'Sold out' : 'Set'}</Text>
+          </View>
+        )}
 
+        {lowStock && (
+          <View style={styles.lowBadge}>
+            <Text style={styles.badgeText}>Only {totalStock} left</Text>
+          </View>
+        )}
+      </View>
 
-          {lowStock && (
-            <View style={styles.lowBadge}>
-              <Text style={styles.badgeText}>Only {totalStock} left</Text>
-            </View>
-          )}
-        </View>
-
-        <View style={styles.info}>
-          <Text style={styles.name} numberOfLines={2}>
-            {product.name}
+      <View style={styles.info}>
+        <Text style={styles.name} numberOfLines={2}>
+          {product.name}
+        </Text>
+        <Text style={styles.meta}>
+          {sizeCount > 0 ? `${sizeCount} size${sizeCount > 1 ? 's' : ''}` : ' '}
+        </Text>
+        <View style={styles.priceRow}>
+          <Text style={[styles.price, outOfStock && styles.priceOut]} numberOfLines={1}>
+            {sizeCount > 1 && minPrice !== null && <Text style={styles.from}>From </Text>}
+            {minPrice !== null ? `₹${minPrice}` : '—'}
           </Text>
-          <Text style={styles.meta}>
-            {sizeCount > 0 ? `${sizeCount} size${sizeCount > 1 ? 's' : ''}` : ' '}
-          </Text>
-          <View style={styles.priceRow}>
-            <Text style={[styles.price, outOfStock && styles.priceOut]} numberOfLines={1}>
-              {sizeCount > 1 && minPrice !== null && <Text style={styles.from}>From </Text>}
-              {minPrice !== null ? `₹${minPrice}` : '—'}
-            </Text>
-            <View style={[styles.arrow, outOfStock && styles.arrowOut]}>
-              <ChevronRight size={16} color={outOfStock ? '#9CA3AF' : '#2563EB'} />
-            </View>
+          <View style={[styles.arrow, outOfStock && styles.arrowOut]}>
+            <ChevronRight size={16} color={outOfStock ? '#9CA3AF' : '#2563EB'} />
           </View>
         </View>
-      </Pressable>
-    </Reveal>
+      </View>
+    </Pressable>
   );
 }
 
 export default memo(ProductCard);
 
-export const SkeletonCard = ({ width }) => (
+export const SkeletonCard = memo(({ width }) => (
   <View style={[styles.card, { width }]}>
     <View style={styles.imageWrap}>
-      <Pulse style={{ flex: 1 }} />
+      <Pulse style={styles.flex1} />
     </View>
     <View style={styles.info}>
-      <View style={[styles.skelLine, { width: '80%' }]}>
-        <Pulse style={{ flex: 1 }} />
+      <View style={[styles.skelLine, styles.skelLineWide]}>
+        <Pulse style={styles.flex1} />
       </View>
-      <View style={[styles.skelLine, { width: '40%' }]}>
-        <Pulse style={{ flex: 1 }} />
+      <View style={[styles.skelLine, styles.skelLineShort]}>
+        <Pulse style={styles.flex1} />
       </View>
     </View>
   </View>
-);
+));
 
 const styles = StyleSheet.create({
+  flex1: { flex: 1 },
   card: {
     borderRadius: 16,
     borderWidth: 1,
@@ -115,7 +106,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     overflow: 'hidden',
   },
-  pressed: { opacity: 0.8, transform: [{ scale: 0.97 }] },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
   fill: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   imageWrap: { aspectRatio: 1, backgroundColor: '#F1F5F9' },
@@ -165,4 +156,6 @@ const styles = StyleSheet.create({
   },
   arrowOut: { backgroundColor: '#F3F4F6' },
   skelLine: { height: 12, borderRadius: 999, overflow: 'hidden', marginVertical: 4 },
+  skelLineWide: { width: '80%' },
+  skelLineShort: { width: '40%' },
 });

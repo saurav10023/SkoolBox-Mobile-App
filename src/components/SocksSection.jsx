@@ -1,5 +1,5 @@
 // src/components/SocksSection.jsx  (port of Socks.jsx)
-import React, { forwardRef, useImperativeHandle } from 'react';
+import React, { forwardRef, memo, useImperativeHandle } from 'react';
 import { Footprints } from 'lucide-react-native';
 import CategorySection from '@/components/CategorySection';
 import useCategoryProducts from '@/hooks/UseCategoryProducts';
@@ -26,4 +26,4 @@ const SocksSection = forwardRef(function SocksSection(_, ref) {
   );
 });
 
-export default SocksSection;
+export default memo(SocksSection);

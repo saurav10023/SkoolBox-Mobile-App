@@ -1,166 +1,143 @@
 // src/admin/StockModal.jsx
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AlertCircle, Check, X } from 'lucide-react-native';
+import React, { useState } from 'react';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AlertCircle, Minus, Plus } from 'lucide-react-native';
 import API, { getErrorMessage } from '@/api/axios';
+import AdminSheet, { sheetStyles } from './AdminSheet';
+import { COLORS, getSizeColor } from './productUtils';
 
 export default function StockModal({ product, onClose, showToast, onSave }) {
-  const insets = useSafeAreaInsets();
-  const [stocks, setStocks] = useState(
-    (product.sizes || []).map(s => ({ size: s.size, stock: String(s.stock ?? 0) })),
+  const [rows, setRows] = useState(() =>
+    (product.sizes || []).map(s => {
+      const value = String(s.stock ?? 0);
+      return { size: s.size, saved: value, stock: value };
+    }),
   );
-  const [loadingSize, setLoadingSize] = useState(null);
-  const [savedSize, setSavedSize] = useState(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const timerRef = useRef(null);
 
-  useEffect(() => () => clearTimeout(timerRef.current), []);
+  const changed = rows.filter(r => r.stock !== '' && Number(r.stock) !== Number(r.saved));
 
-  const handleUpdate = async (size, stock) => {
-    setLoadingSize(size);
+  const setStock = (index, value) =>
+    setRows(prev => prev.map((r, i) => (i === index ? { ...r, stock: value } : r)));
+  const step = (index, delta) =>
+    setStock(index, String(Math.max(0, (Number(rows[index].stock) || 0) + delta)));
+
+  const requestClose = () => {
+    if (saving) return;
+    if (changed.length === 0) {
+      onClose();
+      return;
+    }
+    Alert.alert('Discard changes?', 'Your stock changes are not saved.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: onClose },
+    ]);
+  };
+
+  // Saves only the edited sizes, one request at a time. Failed ones stay marked for retry.
+  const handleSave = async () => {
+    setSaving(true);
     setError('');
-    try {
-      await API.patch(`/api/v1/products/${product._id}/stock`, {
-        size,
-        stock: Number(stock),
-      });
-      showToast(`Stock updated for size ${size}`, 'success');
-      setSavedSize(size);
-      clearTimeout(timerRef.current);
-      timerRef.current = setTimeout(() => setSavedSize(null), 1500);
-      onSave();
-    } catch (err) {
-      setError(getErrorMessage(err, 'Failed to update stock'));
-    } finally {
-      setLoadingSize(null);
+    const done = [];
+    const failed = [];
+    let reason = '';
+    for (const row of changed) {
+      try {
+        await API.patch(`/api/v1/products/${product._id}/stock`, {
+          size: row.size,
+          stock: Number(row.stock),
+        });
+        done.push(row.size);
+      } catch (err) {
+        failed.push(row.size);
+        reason = getErrorMessage(err, 'Failed to update stock');
+      }
+    }
+    setRows(prev => prev.map(r => (done.includes(r.size) ? { ...r, saved: r.stock } : r)));
+    setSaving(false);
+    if (done.length) onSave();
+    if (failed.length) {
+      setError(`Not saved: ${failed.join(', ')}. ${reason}`);
+    } else {
+      showToast('Stock updated', 'success');
+      onClose();
     }
   };
 
+  const disabled = saving || changed.length === 0;
+
   return (
-    <Modal
-      visible
-      transparent
-      animationType="slide"
-      statusBarTranslucent
-      onRequestClose={onClose}
+    <AdminSheet
+      title="Update stock"
+      subtitle={product.name}
+      onClose={requestClose}
+      footer={
+        <>
+          <Pressable onPress={requestClose} style={sheetStyles.secondaryBtn} accessibilityRole="button">
+            <Text style={sheetStyles.secondaryText}>Cancel</Text>
+          </Pressable>
+          <Pressable
+            onPress={handleSave}
+            disabled={disabled}
+            style={[sheetStyles.primaryBtn, disabled && sheetStyles.disabled]}
+            accessibilityRole="button"
+          >
+            {saving && <ActivityIndicator size="small" color="#FFFFFF" />}
+            <Text style={sheetStyles.primaryText}>
+              {saving ? 'Saving...' : changed.length ? `Save ${changed.length} change${changed.length > 1 ? 's' : ''}` : 'No changes'}
+            </Text>
+          </Pressable>
+        </>
+      }
     >
-      <KeyboardAvoidingView behavior="padding" style={styles.backdrop}>
-        <View style={[styles.sheet, { marginTop: insets.top + 16 }]}>
-          <View style={styles.header}>
-            <View style={styles.flex1}>
-              <Text style={styles.title}>Update stock</Text>
-              <Text style={styles.subtitle} numberOfLines={1}>
-                {product.name}
+      {!!error && (
+        <View style={styles.error} accessibilityRole="alert">
+          <AlertCircle size={16} color={COLORS.danger} />
+          <Text style={styles.errorText}>{error}</Text>
+        </View>
+      )}
+      {rows.length === 0 && <Text style={styles.was}>This product has no sizes. Add one from Edit.</Text>}
+      {rows.map((row, i) => {
+        const isChanged = row.stock !== '' && Number(row.stock) !== Number(row.saved);
+        return (
+          <View key={`${row.size}-${i}`} style={[styles.row, isChanged && styles.rowChanged]}>
+            <View style={styles.label}>
+              <Text style={styles.size} numberOfLines={1}>{row.size}</Text>
+              <Text style={[styles.was, !isChanged && { color: getSizeColor(Number(row.saved)) }]}>
+                {isChanged ? `was ${row.saved}` : Number(row.saved) === 0 ? 'Out of stock' : 'Current'}
               </Text>
             </View>
-            <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={4} accessibilityLabel="Close">
-              <X size={18} color="#4B5563" />
+            <Pressable onPress={() => step(i, -1)} disabled={saving} style={styles.stepBtn} accessibilityLabel={`Decrease size ${row.size}`}>
+              <Minus size={16} color={COLORS.body} />
+            </Pressable>
+            <TextInput
+              value={row.stock}
+              onChangeText={value => setStock(i, value.replace(/\D/g, ''))}
+              editable={!saving}
+              keyboardType="number-pad"
+              selectTextOnFocus
+              style={styles.input}
+              accessibilityLabel={`Stock for size ${row.size}`}
+            />
+            <Pressable onPress={() => step(i, 1)} disabled={saving} style={styles.stepBtn} accessibilityLabel={`Increase size ${row.size}`}>
+              <Plus size={16} color={COLORS.body} />
             </Pressable>
           </View>
-
-          <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-            {!!error && (
-              <View style={styles.formError} accessibilityRole="alert">
-                <AlertCircle size={16} color="#DC2626" />
-                <Text style={styles.formErrorText}>{error}</Text>
-              </View>
-            )}
-            <View style={styles.colsHeader}>
-              <Text style={[styles.colText, { width: 54 }]}>Size</Text>
-              <Text style={[styles.colText, { flex: 1 }]}>Stock</Text>
-              <Text style={[styles.colText, { width: 72, textAlign: 'center' }]}>Action</Text>
-            </View>
-
-            <View style={styles.listGap}>
-              {stocks.map((s, i) => (
-                <View key={s.size} style={styles.stockRow}>
-                  <Text style={styles.sizeLabel} numberOfLines={1}>
-                    {s.size}
-                  </Text>
-                  <TextInput
-                    keyboardType="number-pad"
-                    value={s.stock}
-                    onChangeText={val => {
-                      const clean = val.replace(/\D/g, '');
-                      setStocks(prev =>
-                        prev.map((item, idx) => (idx === i ? { ...item, stock: clean } : item)),
-                      );
-                    }}
-                    style={styles.stockInput}
-                  />
-                  <Pressable
-                    onPress={() => handleUpdate(s.size, s.stock)}
-                    disabled={loadingSize !== null || s.stock === ''}
-                    style={[styles.saveBtn, s.stock === '' && styles.disabled]}
-                    accessibilityLabel={`Save stock for size ${s.size}`}
-                  >
-                    {loadingSize === s.size ? (
-                      <ActivityIndicator size="small" color="#fff" />
-                    ) : savedSize === s.size ? (
-                      <Check size={14} color="#fff" />
-                    ) : (
-                      <Text style={styles.saveText}>Save</Text>
-                    )}
-                  </Pressable>
-                </View>
-              ))}
-            </View>
-          </ScrollView>
-
-          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) + 12 }]}>
-            <Pressable onPress={onClose} style={styles.closeFooterBtn}>
-              <Text style={styles.closeFooterText}>Close</Text>
-            </Pressable>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+        );
+      })}
+    </AdminSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  subtitle: { fontSize: 12, color: '#6B7280' },
-  formError: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2' },
-  formErrorText: { flex: 1, fontSize: 13, fontWeight: '600', color: '#DC2626' },
-  flex1: { flex: 1 },
-  disabled: { opacity: 0.6 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(17,24,39,0.45)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '80%' },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#EEF2F7',
-  },
-  title: { fontSize: 20, fontWeight: '800', letterSpacing: -0.3, color: '#111827' },
-  closeBtn: { width: 40, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9' },
-
-  body: { padding: 18, gap: 10 },
-  colsHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 4 },
-  colText: { fontSize: 12, fontWeight: '600', color: '#6B7280' },
-  listGap: { gap: 10 },
-  stockRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 10, borderRadius: 16, backgroundColor: '#F8FAFC' },
-  sizeLabel: { width: 54, fontSize: 14, fontWeight: '700', color: '#111827' },
-  stockInput: { flex: 1, height: 44, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, paddingHorizontal: 12, fontSize: 14, color: '#1F2937' },
-  saveBtn: { width: 76, height: 44, borderRadius: 999, backgroundColor: '#2563EB', alignItems: 'center', justifyContent: 'center' },
-  saveText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
-
-  footer: { padding: 16, borderTopWidth: 1, borderTopColor: '#EEF2F7' },
-  closeFooterBtn: { minHeight: 48, borderRadius: 999, backgroundColor: '#F1F5F9', alignItems: 'center', justifyContent: 'center' },
-  closeFooterText: { fontSize: 14, fontWeight: '700', color: '#374151' },
+  error: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 12, backgroundColor: COLORS.dangerSoft },
+  errorText: { flex: 1, fontSize: 13, fontWeight: '600', color: COLORS.danger },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderRadius: 16, borderWidth: 1.5, borderColor: 'transparent', backgroundColor: COLORS.subtle },
+  rowChanged: { borderColor: COLORS.primary, backgroundColor: COLORS.primarySoft },
+  label: { flex: 1 },
+  size: { fontSize: 15, fontWeight: '800', color: COLORS.text },
+  was: { fontSize: 11, fontWeight: '600', color: COLORS.muted },
+  stepBtn: { width: 42, height: 42, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.chip },
+  input: { width: 72, height: 42, textAlign: 'center', paddingVertical: 0, fontSize: 16, fontWeight: '700', color: COLORS.text, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, backgroundColor: COLORS.surface },
 });

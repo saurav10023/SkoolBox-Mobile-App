@@ -1,31 +1,57 @@
-import React, { useEffect } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useRef } from 'react';
+import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Bell, ChevronRight, X } from 'lucide-react-native';
+import useReduceMotion from '@/hooks/useReduceMotion';
 
 export default function PushBanner({ notification, onPress, onDismiss }) {
   const insets = useSafeAreaInsets();
+  const reduceMotion = useReduceMotion();
+  const progress = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (!notification) {
+      progress.setValue(0);
       return undefined;
     }
+
+    if (reduceMotion) {
+      progress.setValue(1);
+    } else {
+      progress.setValue(0);
+      Animated.timing(progress, {
+        toValue: 1,
+        duration: 220,
+        easing: Easing.out(Easing.cubic),
+        useNativeDriver: true,
+        isInteraction: false,
+      }).start();
+    }
+
     const timer = setTimeout(() => {
       onDismiss?.();
     }, 5000);
     return () => clearTimeout(timer);
-  }, [notification, onDismiss]);
+  }, [notification, onDismiss, progress, reduceMotion]);
 
   if (!notification) {
     return null;
   }
 
   const canOpen = Boolean(notification.data?.screen);
+  const translateY = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [-18, 0],
+  });
 
   return (
-    <View
+    <Animated.View
       pointerEvents="box-none"
-      style={[styles.wrapper, { top: Math.max(insets.top, 8) + 6 }]}
+      style={[
+        styles.wrapper,
+        { top: Math.max(insets.top, 8) + 6 },
+        { opacity: progress, transform: [{ translateY }] },
+      ]}
     >
       <Pressable
         onPress={canOpen ? onPress : onDismiss}
@@ -54,7 +80,7 @@ export default function PushBanner({ notification, onPress, onDismiss }) {
           <X size={16} color="#64748B" />
         </Pressable>
       </Pressable>
-    </View>
+    </Animated.View>
   );
 }
 

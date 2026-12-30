@@ -1,5 +1,5 @@
 // src/components/BagSection.jsx  (port of Bag.jsx)
-import React, { forwardRef, useImperativeHandle } from 'react';
+import React, { forwardRef, memo, useImperativeHandle } from 'react';
 import { ShoppingBag } from 'lucide-react-native';
 import CategorySection from '@/components/CategorySection';
 import useCategoryProducts from '@/hooks/UseCategoryProducts';
@@ -26,4 +26,4 @@ const BagSection = forwardRef(function BagSection(_, ref) {
   );
 });
 
-export default BagSection;
+export default memo(BagSection);

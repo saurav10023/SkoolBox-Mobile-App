@@ -1,71 +1,84 @@
 // src/admin/ProductModal.jsx
-import React, { useState } from 'react';
-import {
-  ActivityIndicator,
-  Image,
-  KeyboardAvoidingView,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import React, { useRef, useState } from 'react';
+import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { launchImageLibrary } from 'react-native-image-picker';
-import { AlertCircle, Plus, Trash2, Upload, X } from 'lucide-react-native';
+import { AlertCircle, ImagePlus, Plus, Trash2, X } from 'lucide-react-native';
 import API, { getErrorMessage } from '@/api/axios';
+import AdminSheet, { sheetStyles } from './AdminSheet';
+import { COLORS, titleCase } from './productUtils';
 
-export default function ProductModal({ product, onClose, onSave, showToast }) {
-  const insets = useSafeAreaInsets();
+const MAX_IMAGES = 5;
+const SIZE_PRESETS = ['S', 'M', 'L', 'XL', 'XXL'];
+
+const isBlankRow = s => !s.size.trim() && s.price === '' && s.stock === '';
+
+export default function ProductModal({ product, categories = [], onClose, onSave, showToast }) {
   const isEdit = !!product;
-  const [form, setForm] = useState({
+  const nextKey = useRef(0);
+  const newRow = (values = {}) => ({ key: nextKey.current++, size: '', price: '', stock: '', ...values });
+
+  const [form, setForm] = useState(() => ({
     name: product?.name || '',
     description: product?.description || '',
     category: product?.category || '',
     sizes: product?.sizes?.length
-      ? product.sizes.map(s => ({
-          size: String(s.size ?? ''),
-          price: s.price !== undefined && s.price !== null ? String(s.price) : '',
-          stock: s.stock !== undefined && s.stock !== null ? String(s.stock) : '',
-        }))
-      : [{ size: '', price: '', stock: '' }],
-  });
+      ? product.sizes.map(s =>
+          newRow({ size: String(s.size ?? ''), price: String(s.price ?? ''), stock: String(s.stock ?? '') }),
+        )
+      : [newRow()],
+  }));
   const [existingImages, setExistingImages] = useState(product?.images || []);
   const [newImages, setNewImages] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [submitted, setSubmitted] = useState(false);
+  const [dirty, setDirty] = useState(false);
 
   const totalImages = existingImages.length + newImages.length;
 
-  const handleSizeChange = (i, field, val) => {
-    setForm(prev => ({
-      ...prev,
-      sizes: prev.sizes.map((s, idx) => (idx === i ? { ...s, [field]: val } : s)),
-    }));
+  const update = changes => {
+    setDirty(true);
+    setForm(prev => ({ ...prev, ...changes }));
+  };
+  const changeSize = (key, field, value) =>
+    update({ sizes: form.sizes.map(s => (s.key === key ? { ...s, [field]: value } : s)) });
+  const removeSize = key => update({ sizes: form.sizes.filter(s => s.key !== key) });
+  const lastPrice = () => form.sizes[form.sizes.length - 1]?.price || '';
+  const addSize = (size = '') => {
+    // Fill the untouched first row before adding another.
+    const rows = size ? form.sizes.filter(s => !isBlankRow(s)) : form.sizes;
+    update({ sizes: [...rows, newRow({ size, price: lastPrice() })] });
   };
 
-  const addSize = () =>
-    setForm(prev => ({ ...prev, sizes: [...prev.sizes, { size: '', price: '', stock: '' }] }));
-  const removeSize = i =>
-    setForm(prev => ({ ...prev, sizes: prev.sizes.filter((_, idx) => idx !== i) }));
-  const removeExistingImage = idx =>
-    setExistingImages(prev => prev.filter((_, i) => i !== idx));
-  const removeNewImage = idx =>
-    setNewImages(prev => prev.filter((_, i) => i !== idx));
+  const usedSizes = form.sizes.map(s => s.size.trim().toLowerCase());
 
-  const handlePickImages = async () => {
-    setError('');
-    const remaining = 5 - existingImages.length - newImages.length;
-    if (remaining <= 0) {
-      setError('Maximum 5 images allowed');
+  const sizeError = s => {
+    const name = s.size.trim().toLowerCase();
+    if (!name) return 'Enter a size name';
+    if (usedSizes.filter(n => n === name).length > 1) return 'This size is listed twice';
+    if (s.price === '' || !(Number(s.price) >= 0)) return 'Enter a valid price';
+    if (s.stock !== '' && !/^\d+$/.test(s.stock)) return 'Stock must be a whole number';
+    return '';
+  };
+
+  const requestClose = () => {
+    if (saving) return;
+    if (!dirty) {
+      onClose();
       return;
     }
+    Alert.alert('Discard changes?', 'This product has not been saved.', [
+      { text: 'Keep editing', style: 'cancel' },
+      { text: 'Discard', style: 'destructive', onPress: onClose },
+    ]);
+  };
+
+  const pickImages = async () => {
+    setError('');
     try {
       const result = await launchImageLibrary({
         mediaType: 'photo',
-        selectionLimit: remaining,
+        selectionLimit: MAX_IMAGES - totalImages,
         quality: 0.85,
       });
       if (result.didCancel) return;
@@ -75,14 +88,14 @@ export default function ProductModal({ product, onClose, onSave, showToast }) {
       }
       const picked = (result.assets || [])
         .filter(asset => !!asset.uri)
-        .slice(0, remaining)
-        .map((asset, idx) => ({
+        .map((asset, i) => ({
           uri: asset.uri,
           type: asset.type || 'image/jpeg',
-          name: asset.fileName || `product-${Date.now()}-${idx}.jpg`,
+          name: asset.fileName || `product-${Date.now()}-${i}.jpg`,
         }));
-      if (picked.length > 0) {
-        setNewImages(prev => [...prev, ...picked].slice(0, 5 - existingImages.length));
+      if (picked.length) {
+        setDirty(true);
+        setNewImages(prev => [...prev, ...picked].slice(0, MAX_IMAGES - existingImages.length));
       }
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to open photo library'));
@@ -90,294 +103,215 @@ export default function ProductModal({ product, onClose, onSave, showToast }) {
   };
 
   const handleSubmit = async () => {
+    setSubmitted(true);
     setError('');
-    if (!form.name.trim() || !form.category.trim() || form.sizes.length === 0) {
-      setError('Name, category and at least one size are required');
+    if (!form.name.trim() || !form.category.trim() || form.sizes.some(sizeError)) {
+      setError('Please fix the highlighted fields');
       return;
     }
 
-    const invalidSize = form.sizes.some(
-      s =>
-        !String(s.size).trim() ||
-        s.price === '' ||
-        !Number.isFinite(Number(s.price)) ||
-        Number(s.price) < 0 ||
-        (s.stock !== '' && !(Number.isFinite(Number(s.stock)) && Number(s.stock) >= 0)),
-    );
-    if (invalidSize) {
-      setError('Each size needs a name, non-negative price, and non-negative stock');
-      return;
-    }
-
-    const normalizedSizes = form.sizes.map(s => ({
-      size: String(s.size).trim(),
+    const sizes = form.sizes.map(s => ({
+      size: s.size.trim(),
       price: Number(s.price),
       stock: s.stock === '' ? 0 : Number(s.stock),
     }));
 
-    setLoading(true);
+    setSaving(true);
     try {
       const data = new FormData();
       data.append('name', form.name.trim());
       data.append('description', form.description);
       data.append('category', form.category.toLowerCase().trim());
-      data.append('sizes', JSON.stringify(normalizedSizes));
-      if (isEdit) {
-        data.append('existingImages', JSON.stringify(existingImages));
-      }
+      data.append('sizes', JSON.stringify(sizes));
+      if (isEdit) data.append('existingImages', JSON.stringify(existingImages));
       newImages.forEach(file => data.append('images', file));
 
+      const config = { headers: { 'Content-Type': 'multipart/form-data' } };
       if (isEdit) {
-        await API.patch(`/api/v1/products/${product._id}`, data, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-        showToast('Product updated', 'success');
+        await API.patch(`/api/v1/products/${product._id}`, data, config);
       } else {
-        await API.post('/api/v1/products', data, {
-          headers: { 'Content-Type': 'multipart/form-data' },
-        });
-        showToast('Product created', 'success');
+        await API.post('/api/v1/products', data, config);
       }
+      showToast(isEdit ? 'Product updated' : 'Product created', 'success');
       onSave();
       onClose();
     } catch (err) {
       setError(getErrorMessage(err, 'Failed to save product'));
-    } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
+  const images = [
+    ...existingImages.map((uri, i) => ({
+      uri,
+      remove: () => setExistingImages(prev => prev.filter((_, j) => j !== i)),
+    })),
+    ...newImages.map((file, i) => ({
+      uri: file.uri,
+      remove: () => setNewImages(prev => prev.filter((_, j) => j !== i)),
+    })),
+  ];
+
+  const field = (label, value, key, props = {}) => {
+    const missing = submitted && props.required && !value.trim();
+    const { required, ...inputProps } = props;
+    return (
+      <View>
+        <Text style={styles.label}>{label}{required ? ' *' : ''}</Text>
+        <TextInput
+          value={value}
+          onChangeText={text => update({ [key]: text })}
+          placeholderTextColor={COLORS.faint}
+          accessibilityLabel={label}
+          {...inputProps}
+          style={[styles.input, props.multiline && styles.textArea, missing && styles.invalid]}
+        />
+        {missing && <Text style={styles.fieldError}>{label} is required</Text>}
+      </View>
+    );
+  };
+
   return (
-    <Modal
-      visible
-      transparent
-      animationType="slide"
-      statusBarTranslucent
-      onRequestClose={onClose}
-    >
-      <KeyboardAvoidingView behavior="padding" style={styles.backdrop}>
-        <View style={[styles.sheet, { marginTop: insets.top + 16 }]}>
-          <View style={styles.handle} />
-
-          <View style={styles.header}>
-            <Text style={styles.title}>{isEdit ? 'Edit product' : 'Add product'}</Text>
-            <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={4} accessibilityLabel="Close">
-              <X size={18} color="#4B5563" />
-            </Pressable>
-          </View>
-
-          <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
-            <Text style={styles.label}>Product name *</Text>
-            <TextInput
-              value={form.name}
-              onChangeText={name => setForm(prev => ({ ...prev, name }))}
-              style={styles.input}
-            />
-
-            <Text style={styles.label}>Category *</Text>
-            <TextInput
-              value={form.category}
-              onChangeText={category => setForm(prev => ({ ...prev, category }))}
-              placeholder="e.g. uniform, bag, stationery"
-              placeholderTextColor="#9CA3AF"
-              style={styles.input}
-            />
-
-            <Text style={styles.label}>Description</Text>
-            <TextInput
-              value={form.description}
-              onChangeText={description => setForm(prev => ({ ...prev, description }))}
-              multiline
-              numberOfLines={3}
-              textAlignVertical="top"
-              style={[styles.input, styles.textArea]}
-            />
-
-            <View style={styles.sizesHeader}>
-              <Text style={styles.label}>Sizes *</Text>
-              <Pressable onPress={addSize} style={styles.addSizeBtn} accessibilityRole="button">
-                <Plus size={14} color="#2563EB" />
-                <Text style={styles.addSizeText}>Add size</Text>
-              </Pressable>
-            </View>
-
-            <View style={styles.sizesList}>
-              {form.sizes.map((s, i) => (
-                <View key={i} style={styles.sizeBox}>
-                  {form.sizes.length > 1 && (
-                    <Pressable
-                      onPress={() => removeSize(i)}
-                      style={styles.removeSizeBtn}
-                      hitSlop={14}
-                      accessibilityLabel={`Remove size ${i + 1}`}
-                    >
-                      <Trash2 size={16} color="#DC2626" />
-                    </Pressable>
-                  )}
-                  <View style={styles.sizeGrid}>
-                    <View style={styles.flex1}>
-                      <Text style={styles.sizeColLabel}>Size</Text>
-                      <TextInput
-                        value={s.size}
-                        onChangeText={val => handleSizeChange(i, 'size', val)}
-                        placeholder="M / 10"
-                        placeholderTextColor="#9CA3AF"
-                        style={styles.smallInput}
-                      />
-                    </View>
-                    <View style={styles.flex1}>
-                      <Text style={styles.sizeColLabel}>Price ₹</Text>
-                      <TextInput
-                        value={s.price}
-                        onChangeText={val => handleSizeChange(i, 'price', val)}
-                        keyboardType="numeric"
-                        placeholder="0"
-                        placeholderTextColor="#9CA3AF"
-                        style={styles.smallInput}
-                      />
-                    </View>
-                    <View style={styles.flex1}>
-                      <Text style={styles.sizeColLabel}>Stock</Text>
-                      <TextInput
-                        value={s.stock}
-                        onChangeText={val => handleSizeChange(i, 'stock', val)}
-                        keyboardType="numeric"
-                        placeholder="0"
-                        placeholderTextColor="#9CA3AF"
-                        style={styles.smallInput}
-                      />
-                    </View>
-                  </View>
-                </View>
-              ))}
-            </View>
-
-            <Text style={styles.label}>Images ({totalImages}/5)</Text>
-            {totalImages < 5 && (
-              <Pressable onPress={handlePickImages} style={styles.dropzone}>
-                <Upload size={20} color="#2563EB" />
-                <Text style={styles.dropzoneText}>Add photos</Text>
-              </Pressable>
-            )}
-
-            {totalImages > 0 && (
-              <View style={styles.imagesGrid}>
-                {existingImages.map((url, i) => (
-                  <View key={`existing-${url}-${i}`} style={styles.imgThumbWrap}>
-                    <Image source={{ uri: url }} style={styles.imgThumb} />
-                    <Pressable
-                      onPress={() => removeExistingImage(i)}
-                      hitSlop={10}
-                      accessibilityLabel="Remove image"
-                      style={styles.imgRemoveBtn}
-                    >
-                      <X size={14} color="#fff" />
-                    </Pressable>
-                  </View>
-                ))}
-                {newImages.map((file, i) => (
-                  <View key={`new-${file.uri}-${i}`} style={styles.imgThumbWrap}>
-                    <Image source={{ uri: file.uri }} style={styles.imgThumb} />
-                    <Pressable
-                      onPress={() => removeNewImage(i)}
-                      hitSlop={10}
-                      accessibilityLabel="Remove image"
-                      style={styles.imgRemoveBtn}
-                    >
-                      <X size={14} color="#fff" />
-                    </Pressable>
-                  </View>
-                ))}
-              </View>
-            )}
-          </ScrollView>
-
+    <AdminSheet
+      title={isEdit ? 'Edit product' : 'Add product'}
+      onClose={requestClose}
+      footer={
+        <View style={styles.footer}>
           {!!error && (
             <View style={styles.formError} accessibilityRole="alert">
-              <AlertCircle size={16} color="#DC2626" />
+              <AlertCircle size={16} color={COLORS.danger} />
               <Text style={styles.formErrorText}>{error}</Text>
             </View>
           )}
-
-          <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 12) + 12 }]}>
-            <Pressable onPress={onClose} style={styles.cancelBtn}>
-              <Text style={styles.cancelText}>Cancel</Text>
+          <View style={styles.footerButtons}>
+            <Pressable onPress={requestClose} disabled={saving} style={sheetStyles.secondaryBtn} accessibilityRole="button">
+              <Text style={sheetStyles.secondaryText}>Cancel</Text>
             </Pressable>
-            <Pressable
-              onPress={handleSubmit}
-              disabled={loading}
-              style={[styles.saveBtn, loading && styles.disabled]}
-            >
-              {loading && <ActivityIndicator size="small" color="#fff" />}
-              <Text style={styles.saveText}>
-                {loading ? 'Saving...' : isEdit ? 'Update' : 'Create'}
-              </Text>
+            <Pressable onPress={handleSubmit} disabled={saving} style={[sheetStyles.primaryBtn, saving && sheetStyles.disabled]} accessibilityRole="button">
+              {saving && <ActivityIndicator size="small" color="#FFFFFF" />}
+              <Text style={sheetStyles.primaryText}>{saving ? 'Saving...' : isEdit ? 'Update' : 'Create'}</Text>
             </Pressable>
           </View>
         </View>
-      </KeyboardAvoidingView>
-    </Modal>
+      }
+    >
+      <View>
+        <Text style={styles.label}>Photos ({totalImages}/{MAX_IMAGES})</Text>
+        <View style={styles.wrap}>
+          {images.map((image, i) => (
+            <View key={`${image.uri}-${i}`} style={styles.photo}>
+              <Image source={{ uri: image.uri }} style={styles.photoImage} />
+              {i === 0 && <Text style={styles.cover}>Cover</Text>}
+              <Pressable
+                onPress={() => {
+                  setDirty(true);
+                  image.remove();
+                }}
+                hitSlop={10}
+                style={styles.removePhoto}
+                accessibilityLabel={`Remove photo ${i + 1}`}
+              >
+                <X size={12} color="#FFFFFF" />
+              </Pressable>
+            </View>
+          ))}
+          {totalImages < MAX_IMAGES && (
+            <Pressable onPress={pickImages} style={[styles.photo, styles.addPhoto]} accessibilityRole="button" accessibilityLabel="Add photos">
+              <ImagePlus size={22} color={COLORS.primary} />
+            </Pressable>
+          )}
+        </View>
+      </View>
+
+      {field('Product name', form.name, 'name', { required: true })}
+      {field('Category', form.category, 'category', { required: true, placeholder: 'e.g. uniform, bag', autoCapitalize: 'none' })}
+      {categories.length > 0 && (
+        <View style={styles.wrap}>
+          {categories.map(name => {
+            const active = form.category.trim().toLowerCase() === name;
+            return (
+              <Pressable key={name} onPress={() => update({ category: name })} style={[styles.pill, active && styles.pillActive]} accessibilityRole="button" accessibilityState={{ selected: active }}>
+                <Text style={[styles.pillText, active && styles.pillTextActive]}>{titleCase(name)}</Text>
+              </Pressable>
+            );
+          })}
+        </View>
+      )}
+      {field('Description', form.description, 'description', { multiline: true, textAlignVertical: 'top' })}
+
+      <Text style={styles.label}>Sizes, prices and stock *</Text>
+      <View style={styles.wrap}>
+        {SIZE_PRESETS.filter(s => !usedSizes.includes(s.toLowerCase())).map(size => (
+          <Pressable key={size} onPress={() => addSize(size)} style={styles.pill} accessibilityRole="button" accessibilityLabel={`Add size ${size}`}>
+            <Text style={styles.pillText}>+ {size}</Text>
+          </Pressable>
+        ))}
+        <Pressable onPress={() => addSize()} style={[styles.pill, styles.pillActive]} accessibilityRole="button">
+          <Plus size={13} color={COLORS.primary} />
+          <Text style={[styles.pillText, styles.pillTextActive]}>Custom</Text>
+        </Pressable>
+      </View>
+
+      {form.sizes.map((s, i) => {
+        const problem = submitted ? sizeError(s) : '';
+        return (
+          <View key={s.key} style={[styles.sizeBox, !!problem && styles.invalid]}>
+            <View style={styles.sizeRow}>
+              {[
+                { name: 'size', label: 'Size', placeholder: 'M / 10' },
+                { name: 'price', label: 'Price ₹', placeholder: '0', keyboardType: 'decimal-pad' },
+                { name: 'stock', label: 'Stock', placeholder: '0', keyboardType: 'number-pad' },
+              ].map(({ name, label, ...inputProps }) => (
+                <View key={name} style={styles.flex1}>
+                  <Text style={styles.colLabel}>{label}</Text>
+                  <TextInput
+                    value={s[name]}
+                    onChangeText={value => changeSize(s.key, name, value)}
+                    placeholderTextColor={COLORS.faint}
+                    accessibilityLabel={`${label}, row ${i + 1}`}
+                    style={styles.smallInput}
+                    {...inputProps}
+                  />
+                </View>
+              ))}
+              {form.sizes.length > 1 && (
+                <Pressable onPress={() => removeSize(s.key)} style={styles.removeSize} accessibilityLabel={`Remove size row ${i + 1}`}>
+                  <Trash2 size={16} color={COLORS.danger} />
+                </Pressable>
+              )}
+            </View>
+            {!!problem && <Text style={styles.fieldError}>{problem}</Text>}
+          </View>
+        );
+      })}
+    </AdminSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  formError: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2', marginHorizontal: 16, marginBottom: 8 },
-  formErrorText: { flex: 1, fontSize: 13, fontWeight: '600', color: '#DC2626' },
   flex1: { flex: 1 },
-  disabled: { opacity: 0.6 },
-  backdrop: { flex: 1, backgroundColor: 'rgba(17,24,39,0.45)', justifyContent: 'flex-end' },
-  sheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '92%' },
-  handle: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#D1D5DB',
-    alignSelf: 'center',
-    marginTop: 10,
-  },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#EEF2F7',
-  },
-  title: { fontSize: 20, fontWeight: '800', letterSpacing: -0.3, color: '#111827' },
-  closeBtn: { width: 40, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9' },
-
-  body: { padding: 18, gap: 10 },
-  label: { fontSize: 12, fontWeight: '600', color: '#374151', marginTop: 4 },
-  input: { minHeight: 48, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14, color: '#1F2937' },
-  textArea: { minHeight: 72 },
-
-  sizesHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 },
-  addSizeBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36, paddingHorizontal: 12, borderRadius: 999, backgroundColor: '#EFF6FF' },
-  addSizeText: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
-  sizesList: { gap: 10 },
-  sizeBox: { padding: 12, borderRadius: 16, backgroundColor: '#F8FAFC', position: 'relative' },
-  removeSizeBtn: { position: 'absolute', top: 40, right: 10, zIndex: 1 },
-  sizeGrid: { flexDirection: 'row', gap: 8, paddingRight: 28 },
-  sizeColLabel: { fontSize: 11, fontWeight: '700', color: '#6B7280', marginBottom: 4 },
-  smallInput: { minHeight: 44, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, paddingHorizontal: 10, fontSize: 14, color: '#1F2937' },
-
-  dropzone: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 72, borderRadius: 16, borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#BFDBFE', backgroundColor: '#EFF6FF' },
-  dropzoneText: { fontSize: 13, fontWeight: '700', color: '#2563EB' },
-  imagesGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 4 },
-  imgThumbWrap: { width: 76, height: 76, position: 'relative' },
-  imgThumb: { width: '100%', height: '100%', borderRadius: 16 },
-  imgRemoveBtn: { position: 'absolute', top: -6, right: -6, backgroundColor: '#111827', borderRadius: 999, padding: 4 },
-
-  footer: {
-    flexDirection: 'row',
-    gap: 10,
-    padding: 16,
-    borderTopWidth: 1,
-    borderTopColor: '#EEF2F7',
-  },
-  cancelBtn: { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 999, backgroundColor: '#F1F5F9' },
-  cancelText: { fontSize: 14, fontWeight: '700', color: '#374151' },
-  saveBtn: { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 999, backgroundColor: '#2563EB' },
-  saveText: { fontSize: 14, fontWeight: '700', color: '#FFFFFF' },
+  wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  label: { fontSize: 12, fontWeight: '700', color: COLORS.body, marginBottom: 6 },
+  input: { minHeight: 46, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14, color: COLORS.text, borderWidth: 1, borderColor: COLORS.border, borderRadius: 14, backgroundColor: COLORS.subtle },
+  textArea: { minHeight: 76 },
+  invalid: { borderWidth: 1, borderColor: COLORS.danger },
+  fieldError: { marginTop: 4, fontSize: 11, fontWeight: '600', color: COLORS.danger },
+  photo: { width: 76, height: 76, borderRadius: 16 },
+  photoImage: { width: '100%', height: '100%', borderRadius: 16 },
+  addPhoto: { alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderStyle: 'dashed', borderColor: '#BFDBFE', backgroundColor: COLORS.primarySoft },
+  cover: { position: 'absolute', left: 4, bottom: 4, fontSize: 10, fontWeight: '700', color: '#FFFFFF', backgroundColor: COLORS.primary, paddingHorizontal: 6, borderRadius: 6, overflow: 'hidden' },
+  removePhoto: { position: 'absolute', top: 4, right: 4, padding: 4, borderRadius: 999, backgroundColor: 'rgba(17,24,39,0.8)' },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 36, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: COLORS.border },
+  pillActive: { borderColor: COLORS.primary, backgroundColor: COLORS.primarySoft },
+  pillText: { fontSize: 12, fontWeight: '700', color: COLORS.body },
+  pillTextActive: { color: COLORS.primary },
+  sizeBox: { padding: 10, borderRadius: 16, borderWidth: 1, borderColor: 'transparent', backgroundColor: COLORS.subtle },
+  sizeRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
+  colLabel: { fontSize: 11, fontWeight: '700', color: COLORS.muted, marginBottom: 4 },
+  smallInput: { minHeight: 44, paddingHorizontal: 10, fontSize: 14, color: COLORS.text, borderWidth: 1, borderColor: COLORS.border, borderRadius: 12, backgroundColor: COLORS.surface },
+  removeSize: { width: 36, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: 12, backgroundColor: COLORS.dangerSoft },
+  footer: { flex: 1, gap: 8 },
+  footerButtons: { flexDirection: 'row', gap: 10 },
+  formError: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderRadius: 12, backgroundColor: COLORS.dangerSoft },
+  formErrorText: { flex: 1, fontSize: 13, fontWeight: '600', color: COLORS.danger },
 });

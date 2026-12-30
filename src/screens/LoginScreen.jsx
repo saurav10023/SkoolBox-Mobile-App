@@ -274,6 +274,16 @@ export default function LoginScreen({ navigation }) {
             <Text style={styles.footerText}>New here?</Text>
             <LinkText onPress={() => navigation.navigate('Register')}>Create an account</LinkText>
           </View>
+
+          <View style={styles.legalRow}>
+            <LinkText tone="muted" onPress={() => navigation.navigate('Legal', { tab: 'privacy' })}>
+              Privacy Policy
+            </LinkText>
+            <Text style={styles.footerText}>·</Text>
+            <LinkText tone="muted" onPress={() => navigation.navigate('Legal', { tab: 'terms' })}>
+              Terms of Service
+            </LinkText>
+          </View>
         </ScrollView>
       </View>
     </KeyboardAvoidingView>
@@ -311,6 +321,13 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   footerText: { fontSize: 13, color: C.muted },
+  legalRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
 
   quickCard: {
     gap: 12,

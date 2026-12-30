@@ -1,6 +1,6 @@
 // src/components/CategorySection.jsx
 // Shared layout for the Bag / Socks / Uniform home sections.
-import React, { useState } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { AlertCircle, ChevronRight, RefreshCw, ShoppingBag } from 'lucide-react-native';
@@ -11,18 +11,41 @@ const H_PADDING = 16;
 const GAP = 12;
 
 // Swipeable pages, each a grid of two rows (2 x 2 on a phone).
-function GridPager({ items, pageSize, pageWidth, renderItem }) {
+const GridPager = memo(function GridPager({ items, pageSize, pageWidth, pagerKey, renderItem }) {
   const [page, setPage] = useState(0);
-  const pages = [];
-  for (let i = 0; i < items.length; i += pageSize) pages.push(items.slice(i, i + pageSize));
+  const pagerRef = useRef(null);
+
+  const pages = useMemo(() => {
+    const out = [];
+    for (let i = 0; i < items.length; i += pageSize) out.push(items.slice(i, i + pageSize));
+    return out;
+  }, [items, pageSize]);
+
+  useEffect(() => {
+    setPage(0);
+    pagerRef.current?.scrollTo({ x: 0, animated: false });
+  }, [pagerKey, pageWidth]);
+
+  const handleMomentumEnd = useCallback(
+    e => {
+      if (pageWidth <= 0) return;
+      const next = Math.round(e.nativeEvent.contentOffset.x / pageWidth);
+      setPage(Math.max(0, Math.min(next, Math.max(0, pages.length - 1))));
+    },
+    [pageWidth, pages.length],
+  );
 
   return (
     <View style={styles.pager}>
       <ScrollView
+        ref={pagerRef}
         horizontal
         pagingEnabled
+        nestedScrollEnabled
+        directionalLockEnabled
+        decelerationRate="fast"
         showsHorizontalScrollIndicator={false}
-        onMomentumScrollEnd={e => setPage(Math.round(e.nativeEvent.contentOffset.x / pageWidth))}
+        onMomentumScrollEnd={handleMomentumEnd}
       >
         {pages.map((group, n) => (
           <View key={n} style={[styles.grid, styles.page, { width: pageWidth }]}>
@@ -40,9 +63,9 @@ function GridPager({ items, pageSize, pageWidth, renderItem }) {
       )}
     </View>
   );
-}
+});
 
-export default function CategorySection({
+function CategorySection({
   title,
   subtitle,
   category,
@@ -66,17 +89,22 @@ export default function CategorySection({
   const cardW = Math.floor((screenW - H_PADDING * 2 - GAP * (cols - 1)) / cols);
   const limit = cols === 3 ? 6 : 4; // home shows a preview; the rest is in Catalog
 
-  const viewAll = () => navigation.navigate('Catalog', { category });
+  const viewAll = useCallback(
+    () => navigation.navigate('Catalog', { category }),
+    [navigation, category],
+  );
 
-  const renderCard = (p, i) => (
-    <ProductCard
-      key={p._id}
-      product={p}
-      index={i}
-      width={cardW}
-      showSetBadge={showSetBadge}
-      FallbackIcon={EmptyIcon}
-    />
+  const renderCard = useCallback(
+    p => (
+      <ProductCard
+        key={p._id}
+        product={p}
+        width={cardW}
+        showSetBadge={showSetBadge}
+        FallbackIcon={EmptyIcon}
+      />
+    ),
+    [cardW, showSetBadge, EmptyIcon],
   );
 
   return (
@@ -127,7 +155,8 @@ export default function CategorySection({
 
       {paged && !loading && products.length > 0 ? (
         <GridPager
-          key={`${pagerKey}-${screenW}`}
+          key={screenW}
+          pagerKey={pagerKey}
           items={products}
           pageSize={cols * 2}
           pageWidth={screenW}
@@ -150,6 +179,8 @@ export default function CategorySection({
     </View>
   );
 }
+
+export default memo(CategorySection);
 
 const styles = StyleSheet.create({
   root: { paddingHorizontal: H_PADDING, paddingVertical: 16 },

@@ -1,11 +1,14 @@
 // src/screens/ProfileScreen.jsx
 // Port of web Profile.jsx to React Native
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Image,
+  InteractionManager,
   KeyboardAvoidingView,
   Pressable,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -22,10 +25,10 @@ import {
   Clock,
   Eye,
   EyeOff,
+  FileText,
   Lock,
   Mail,
   MapPin,
-  Package,
   Pencil,
   Phone,
   Plus,
@@ -43,9 +46,10 @@ import { useAdmin } from '@/context/AdminContext';
 import { useAppAlert } from '@/context/AlertContext';
 import { useAuth } from '@/context/AuthContext';
 import storage from '@/utils/storage';
+import { promptDeleteAccountViaWhatsApp } from '@/utils/legal';
 import Footer from '@/components/Footer';
 import Pulse from '@/components/Pulse';
-import Reveal from '@/components/Reveal';
+import WhatsAppIcon from '@/components/WhatsappIcon';
 
 const BLUE = '#2563EB';
 const PURPLE = '#7E22CE';
@@ -115,56 +119,101 @@ export default function ProfileScreen() {
   const [addingAddress, setAddingAddress] = useState(false);
   const [addressError, setAddressError] = useState('');
   const [deletingId, setDeletingId] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
   const ordersLoadedRef = useRef(false);
   const addressesLoadedRef = useRef(false);
   const userId = user?._id;
   const isAdmin = user?.role === 'admin';
   const adminBadgeCount = isAdmin ? totalBadgeCount : 0;
 
-  useFocusEffect(
-    useCallback(() => {
-      if (!userId) return undefined;
-      let cancelled = false;
+  // Clear cached orders/addresses whenever the signed-in account changes
+  useEffect(() => {
+    ordersLoadedRef.current = false;
+    addressesLoadedRef.current = false;
+    setOrders([]);
+    setAddresses([]);
+    setOrdersError('');
+  }, [userId]);
+
+  const loadProfileLists = useCallback(
+    async ({ silent = false, isCancelled } = {}) => {
+      if (!userId) return;
 
       if (isAdmin) {
         refreshAdminBadges();
       }
 
-      if (!ordersLoadedRef.current) setLoadingOrders(true);
+      if (!silent && !ordersLoadedRef.current) setLoadingOrders(true);
       setOrdersError('');
-      API.get('/api/v1/orders/my-orders')
-        .then(res => {
-          if (!cancelled) {
-            setOrders(res.data.data || []);
-            ordersLoadedRef.current = true;
-          }
-        })
-        .catch(err => {
-          if (!cancelled) setOrdersError(getErrorMessage(err, 'Failed to fetch orders'));
-        })
-        .finally(() => {
-          if (!cancelled) setLoadingOrders(false);
-        });
 
-      if (!addressesLoadedRef.current) setAddressLoading(true);
-      API.get('/api/v1/users/addresses')
-        .then(res => {
-          if (!cancelled) {
-            setAddresses(res.data.data || []);
+      if (!silent && !addressesLoadedRef.current) setAddressLoading(true);
+
+      await Promise.all([
+        API.get('/api/v1/orders/my-orders')
+          .then(res => {
+            if (isCancelled?.()) return;
+            const raw = res.data?.data;
+            const list = Array.isArray(raw) ? raw : raw?.orders || [];
+            setOrders(list);
+            ordersLoadedRef.current = true;
+          })
+          .catch(err => {
+            if (!isCancelled?.()) {
+              setOrdersError(getErrorMessage(err, 'Failed to fetch orders'));
+            }
+          })
+          .finally(() => {
+            if (!isCancelled?.()) setLoadingOrders(false);
+          }),
+        API.get('/api/v1/users/addresses')
+          .then(res => {
+            if (isCancelled?.()) return;
+            setAddresses(res.data?.data || []);
             addressesLoadedRef.current = true;
-          }
-        })
-        .catch(err => {
-          console.warn('Failed to fetch addresses', err);
-        })
-        .finally(() => {
-          if (!cancelled) setAddressLoading(false);
-        });
+          })
+          .catch(err => {
+            console.warn('Failed to fetch addresses', err);
+          })
+          .finally(() => {
+            if (!isCancelled?.()) setAddressLoading(false);
+          }),
+      ]);
+    },
+    [userId, isAdmin, refreshAdminBadges],
+  );
+
+  const handleRefresh = useCallback(async () => {
+    if (!userId || refreshing) return;
+    setRefreshing(true);
+    try {
+      await loadProfileLists({ silent: true });
+    } finally {
+      setRefreshing(false);
+    }
+  }, [userId, refreshing, loadProfileLists]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId) return undefined;
+      let cancelled = false;
+      const task = InteractionManager.runAfterInteractions(() => {
+        if (!cancelled) {
+          loadProfileLists({ isCancelled: () => cancelled });
+        }
+      });
+
+      const appSub = AppState.addEventListener('change', nextState => {
+        if (nextState === 'active' && !cancelled) {
+          loadProfileLists({ silent: true, isCancelled: () => cancelled });
+        }
+      });
 
       return () => {
         cancelled = true;
+        task.cancel();
+        appSub.remove();
       };
-    }, [userId, isAdmin, refreshAdminBadges]),
+    }, [userId, loadProfileLists]),
   );
 
   const handleEditStart = () => {
@@ -353,6 +402,24 @@ export default function ProfileScreen() {
           >
             <Text style={styles.primaryBtnText}>Go to Login</Text>
           </Pressable>
+          <View style={styles.guestLegalRow}>
+            <Pressable onPress={() => navigation.navigate('Legal', { tab: 'privacy' })} hitSlop={8}>
+              <Text style={styles.guestLegalLink}>Privacy Policy</Text>
+            </Pressable>
+            <Text style={styles.guestLegalDot}>·</Text>
+            <Pressable onPress={() => navigation.navigate('Legal', { tab: 'terms' })} hitSlop={8}>
+              <Text style={styles.guestLegalLink}>Terms of Service</Text>
+            </Pressable>
+          </View>
+          <Pressable
+            onPress={() => promptDeleteAccountViaWhatsApp({ user: null, showAlert })}
+            accessibilityRole="button"
+            accessibilityLabel="Delete account request via WhatsApp"
+            style={({ pressed }) => [styles.deleteAccountBtn, pressed && styles.pressed]}
+          >
+            <WhatsAppIcon size={16} color="#B91C1C" />
+            <Text style={styles.deleteAccountBtnText}>Delete Account Request via WhatsApp</Text>
+          </Pressable>
         </View>
       </View>
     );
@@ -366,10 +433,17 @@ export default function ProfileScreen() {
           contentContainerStyle={styles.scrollOuter}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={handleRefresh}
+              colors={[BLUE]}
+              tintColor={BLUE}
+            />
+          }
         >
         <View style={styles.scrollContent}>
         {/* ── Profile Card ── */}
-        <Reveal>
           <View style={styles.glassCard}>
             <View style={styles.cardBody}>
               <View style={styles.identity}>
@@ -688,10 +762,8 @@ export default function ProfileScreen() {
               </View>
             </View>
           </View>
-        </Reveal>
 
         {/* ── Saved Addresses ── */}
-        <Reveal delay={100}>
           <View style={styles.glassCard}>
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>Saved addresses</Text>
@@ -866,10 +938,8 @@ export default function ProfileScreen() {
               )}
             </View>
           </View>
-        </Reveal>
 
         {/* ── My Orders ── */}
-        <Reveal delay={200}>
           <View style={styles.glassCard}>
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>My orders</Text>
@@ -972,7 +1042,50 @@ export default function ProfileScreen() {
               )}
             </View>
           </View>
-        </Reveal>
+
+        {/* ── Legal & Account Deletion ── */}
+          <View style={styles.glassCard}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Legal & account</Text>
+            </View>
+            <View style={styles.sectionBody}>
+              <Pressable
+                onPress={() => navigation.navigate('Legal', { tab: 'privacy' })}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.legalRow, pressed && styles.pressed]}
+              >
+                <View style={styles.iconChipSm}>
+                  <ShieldCheck size={14} color={BLUE} />
+                </View>
+                <Text style={styles.legalRowText}>Privacy Policy</Text>
+                <ChevronRight size={16} color="#9CA3AF" />
+              </Pressable>
+
+              <Pressable
+                onPress={() => navigation.navigate('Legal', { tab: 'terms' })}
+                accessibilityRole="button"
+                style={({ pressed }) => [styles.legalRow, pressed && styles.pressed]}
+              >
+                <View style={styles.iconChipSm}>
+                  <FileText size={14} color={BLUE} />
+                </View>
+                <Text style={styles.legalRowText}>Terms of Service</Text>
+                <ChevronRight size={16} color="#9CA3AF" />
+              </Pressable>
+
+              <Pressable
+                onPress={() => promptDeleteAccountViaWhatsApp({ user, showAlert })}
+                accessibilityRole="button"
+                accessibilityLabel="Delete account request via WhatsApp"
+                style={({ pressed }) => [styles.deleteAccountBtn, pressed && styles.pressed]}
+              >
+                <WhatsAppIcon size={16} color="#B91C1C" />
+                <Text style={styles.deleteAccountBtnText}>
+                  Delete Account Request via WhatsApp
+                </Text>
+              </Pressable>
+            </View>
+          </View>
         </View>
 
         <Footer
@@ -998,8 +1111,11 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.55 },
 
   guestWrap: { alignItems: 'center', justifyContent: 'center', padding: 24 },
-  guestCard: { alignItems: 'center', gap: 14 },
+  guestCard: { alignItems: 'center', gap: 14, width: '100%', maxWidth: 360 },
   guestText: { fontSize: 14, color: '#6B7280', textAlign: 'center' },
+  guestLegalRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 8, marginTop: 4 },
+  guestLegalLink: { fontSize: 12, fontWeight: '600', color: BLUE },
+  guestLegalDot: { fontSize: 12, color: '#9CA3AF' },
 
   glassCard: { borderRadius: 16, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7' },
   cardBody: { padding: 16, gap: 12 },
@@ -1146,4 +1262,30 @@ const styles = StyleSheet.create({
   orderMeta: { fontSize: 12, color: '#6B7280' },
   orderRight: { ...row, gap: 6 },
   orderTotal: { fontSize: 14, fontWeight: '800', color: '#111827' },
+
+  legalRow: {
+    ...box,
+    ...row,
+    gap: 10,
+    minHeight: 46,
+    paddingHorizontal: 12,
+  },
+  legalRowText: { flex: 1, fontSize: 14, fontWeight: '600', color: '#111827' },
+  deleteAccountBtn: {
+    ...button,
+    gap: 8,
+    marginTop: 4,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  deleteAccountBtnText: {
+    flexShrink: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#B91C1C',
+    textAlign: 'center',
+  },
 });

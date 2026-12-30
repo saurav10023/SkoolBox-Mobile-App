@@ -8,3 +8,24 @@
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
 # Add any project specific keep options here:
+
+# Razorpay Checkout
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepattributes *Annotation*
+-dontwarn com.razorpay.**
+-keep class com.razorpay.** {*;}
+-optimizations !method/inlining/*
+-keepclasseswithmembers class * {
+    public void onPayment*(...);
+}
+
+# Firebase Auth & Messaging
+-keepattributes Signature
+-keep class com.google.firebase.** { *; }
+-dontwarn com.google.firebase.**
+
+# PDF generation (react-native-html-to-pdf) & Share
+-keep class com.christopherdro.htmltopdf.** { *; }
+-keep class cl.json.** { *; }

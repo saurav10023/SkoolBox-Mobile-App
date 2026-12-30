@@ -31,7 +31,6 @@ import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
 import Footer from '@/components/Footer';
 import Pulse from '@/components/Pulse';
-import Reveal from '@/components/Reveal';
 import WhatsAppIcon from '@/components/WhatsappIcon';
 import { isProductOutOfStock } from '@/utils/product';
 
@@ -48,6 +47,7 @@ export default function ProductViewScreen() {
   const { user } = useAuth();
   const { addToCart } = useCart();
   const scrollRef = useRef(null);
+  const galleryRef = useRef(null);
 
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -68,9 +68,17 @@ export default function ProductViewScreen() {
   }, []);
 
   useEffect(() => {
+    setError('');
+    setSelectedSize(null);
+    setQuantity(1);
+    setSelectedImage(0);
+    setCartError('');
+    setCartSuccess('');
+
     if (!id) {
-      setError('Product not found');
+      setProduct(null);
       setLoading(false);
+      setError('Product not found');
       return undefined;
     }
     let cancelled = false;
@@ -180,7 +188,7 @@ export default function ProductViewScreen() {
   /* ───────── loading / error ───────── */
   if (loading) {
     return (
-      <View style={styles.page}>
+      <ScrollView style={styles.page} showsVerticalScrollIndicator={false}>
         <View style={styles.pad}>
           <Pulse style={{ height: 300, borderRadius: 20 }} />
           <Pulse style={{ height: 14, width: '25%', borderRadius: 6, marginTop: 16 }} />
@@ -193,7 +201,7 @@ export default function ProductViewScreen() {
             ))}
           </View>
         </View>
-      </View>
+      </ScrollView>
     );
   }
 
@@ -212,7 +220,7 @@ export default function ProductViewScreen() {
   }
 
   const sizes = product.sizes ?? [];
-  const mainImage = product.images?.[selectedImage];
+  const images = product.images ?? [];
   const priceText = selectedSizeData
     ? `₹${selectedSizeData.price}`
     : sizes.length
@@ -220,6 +228,11 @@ export default function ProductViewScreen() {
       : '—';
 
   const barHeight = 64 + insets.bottom;
+
+  const selectImage = index => {
+    setSelectedImage(index);
+    galleryRef.current?.scrollTo({ x: index * screenW, animated: true });
+  };
 
   return (
     <View style={styles.page}>
@@ -229,12 +242,35 @@ export default function ProductViewScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.scrollInner}>
-        <Reveal>
           <View style={styles.card}>
             {/* Images */}
             <View style={styles.imageBox}>
-              {mainImage ? (
-                <Image source={{ uri: mainImage }} style={styles.mainImage} resizeMode="cover" accessibilityLabel={product.name} />
+              {images.length > 0 ? (
+                <ScrollView
+                  ref={galleryRef}
+                  horizontal
+                  pagingEnabled
+                  nestedScrollEnabled
+                  directionalLockEnabled
+                  decelerationRate="fast"
+                  showsHorizontalScrollIndicator={false}
+                  onMomentumScrollEnd={e => {
+                    if (screenW <= 0) return;
+                    const next = Math.round(e.nativeEvent.contentOffset.x / screenW);
+                    setSelectedImage(Math.max(0, Math.min(next, images.length - 1)));
+                  }}
+                >
+                  {images.map((img, i) => (
+                    <Image
+                      key={`${img}-${i}`}
+                      source={{ uri: img }}
+                      style={[styles.mainImage, { width: screenW }]}
+                      resizeMode="cover"
+                      fadeDuration={150}
+                      accessibilityLabel={`${product.name} image ${i + 1}`}
+                    />
+                  ))}
+                </ScrollView>
               ) : (
                 <View style={styles.centerFill}>
                   <ShoppingBag size={40} color="#93C5FD" />
@@ -254,15 +290,31 @@ export default function ProductViewScreen() {
                   </View>
                 )}
               </View>
+              {images.length > 1 && (
+                <View style={styles.imageDots} pointerEvents="none">
+                  {images.map((_, i) => (
+                    <View key={i} style={[styles.imageDot, selectedImage === i && styles.imageDotActive]} />
+                  ))}
+                </View>
+              )}
             </View>
 
-            {(product.images?.length ?? 0) > 1 && (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.thumbs}>
-                {product.images.map((img, i) => (
+            {images.length > 1 && (
+              <ScrollView
+                horizontal
+                nestedScrollEnabled
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.thumbs}
+              >
+                {images.map((img, i) => (
                   <Pressable
                     key={i}
-                    onPress={() => setSelectedImage(i)}
-                    style={[styles.thumb, selectedImage === i && styles.thumbActive]}
+                    onPress={() => selectImage(i)}
+                    style={({ pressed }) => [
+                      styles.thumb,
+                      selectedImage === i && styles.thumbActive,
+                      pressed && styles.pressed,
+                    ]}
                   >
                     <Image source={{ uri: img }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
                   </Pressable>
@@ -381,7 +433,6 @@ export default function ProductViewScreen() {
 
             </View>
           </View>
-        </Reveal>
         </View>
 
         <Footer
@@ -393,11 +444,19 @@ export default function ProductViewScreen() {
 
       {/* Sticky action bar */}
       <View style={[styles.bar, { paddingBottom: 10 + insets.bottom }]}>
-        <Pressable onPress={() => navigation.navigate('Cart')} style={styles.cartBtn} accessibilityLabel="View cart">
+        <Pressable
+          onPress={() => navigation.navigate('Cart')}
+          style={({ pressed }) => [styles.cartBtn, pressed && styles.pressed]}
+          accessibilityLabel="View cart"
+        >
           <ShoppingCart size={19} color="#374151" />
         </Pressable>
 
-        <Pressable onPress={handleAddToCart} disabled={cartLoading} style={[styles.secondaryBtn, cartLoading && styles.dim]}>
+        <Pressable
+          onPress={handleAddToCart}
+          disabled={cartLoading}
+          style={({ pressed }) => [styles.secondaryBtn, cartLoading && styles.dim, pressed && !cartLoading && styles.pressed]}
+        >
           {cartLoading ? (
             <ActivityIndicator size="small" color={BLUE} />
           ) : (
@@ -410,20 +469,21 @@ export default function ProductViewScreen() {
 
         <Pressable
           onPress={handleBuyNow}
-          style={[styles.primaryBtn, !canTransact && styles.primaryBtnOff]}
+          style={({ pressed }) => [styles.primaryBtn, !canTransact && styles.primaryBtnOff, pressed && styles.pressed]}
         >
           <Text style={styles.primaryBtnText}>{!canTransact ? 'Out of Stock' : 'Buy Now'}</Text>
         </Pressable>
       </View>
 
-      {/* WhatsApp availability popup */}
-      <Modal
-        visible={showWhatsApp}
-        transparent
-        animationType="fade"
-        statusBarTranslucent
-        onRequestClose={() => setShowWhatsApp(false)}
-      >
+      {/* WhatsApp availability popup (lazy-mounted) */}
+      {showWhatsApp && (
+        <Modal
+          visible
+          transparent
+          animationType="fade"
+          statusBarTranslucent
+          onRequestClose={() => setShowWhatsApp(false)}
+        >
         <Pressable style={styles.backdrop} onPress={() => setShowWhatsApp(false)}>
           <Pressable style={[styles.modal, { marginBottom: 16 + insets.bottom, maxWidth: Math.min(screenW - 32, 420) }]} onPress={() => {}}>
             <View style={styles.modalTop}>
@@ -460,7 +520,8 @@ export default function ProductViewScreen() {
             </Pressable>
           </Pressable>
         </Pressable>
-      </Modal>
+        </Modal>
+      )}
     </View>
   );
 }
@@ -468,7 +529,6 @@ export default function ProductViewScreen() {
 const row = { flexDirection: 'row', alignItems: 'center' };
 const center = { alignItems: 'center', justifyContent: 'center' };
 const button = { ...row, justifyContent: 'center', gap: 8, minHeight: 46, paddingHorizontal: 20, borderRadius: 999 };
-const card = { borderRadius: 16, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7' };
 
 const styles = StyleSheet.create({
   page: { flex: 1, backgroundColor: '#F8FAFC' },
@@ -478,10 +538,30 @@ const styles = StyleSheet.create({
   errorChip: { ...center, width: 56, height: 56, borderRadius: 16, backgroundColor: '#FEF2F2' },
   errorMsg: { fontSize: 14, color: '#6B7280', textAlign: 'center' },
   dim: { opacity: 0.4 },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
 
   card: { backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: '#EEF2F7' },
   imageBox: { aspectRatio: 1, backgroundColor: '#F1F5F9' },
-  mainImage: { width: '100%', height: '100%' },
+  mainImage: { height: '100%' },
+  imageDots: {
+    position: 'absolute',
+    bottom: 10,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  imageDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'rgba(255,255,255,0.65)',
+  },
+  imageDotActive: {
+    width: 16,
+    backgroundColor: '#2563EB',
+  },
   centerFill: { ...center, flex: 1 },
   badgeRow: { position: 'absolute', top: 12, left: 12, right: 12, flexDirection: 'row', justifyContent: 'space-between' },
   badge: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: '#FFFFFF' },

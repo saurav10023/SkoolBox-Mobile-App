@@ -568,6 +568,24 @@ export default function RegisterScreen({ navigation }) {
                   disabled={!detailsReady}
                   loading={loading}
                 />
+
+                <Text style={styles.consentText}>
+                  By creating an account, you agree to our{' '}
+                  <Text
+                    onPress={() => navigation.navigate('Legal', { tab: 'terms' })}
+                    style={styles.consentLink}
+                  >
+                    Terms of Service
+                  </Text>{' '}
+                  and{' '}
+                  <Text
+                    onPress={() => navigation.navigate('Legal', { tab: 'privacy' })}
+                    style={styles.consentLink}
+                  >
+                    Privacy Policy
+                  </Text>
+                  .
+                </Text>
               </View>
             )}
           </View>
@@ -685,6 +703,8 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   footerText: { fontSize: 13, color: C.muted },
+  consentText: { fontSize: 11, lineHeight: 16, color: C.muted, textAlign: 'center' },
+  consentLink: { color: C.primary, fontWeight: '700' },
 
   pressed: { opacity: 0.85, transform: [{ scale: 0.97 }] },
   linkPressed: { opacity: 0.6 },

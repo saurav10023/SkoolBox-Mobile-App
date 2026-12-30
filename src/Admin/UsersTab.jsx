@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -33,6 +34,7 @@ import API, { getErrorMessage } from '@/api/axios';
 import { useAuth } from '@/context/AuthContext';
 import Pulse from '@/components/Pulse';
 import ConfirmModal from './ConfirmModal';
+import { CreatedUserModal } from './ShareModals';
 import UserOrdersModal from './UserOrdersModal';
 
 const ActionBtn = ({ icon, label, danger, onClick, disabled }) => (
@@ -65,8 +67,10 @@ export default function UsersTab({ showToast, onStatsChange }) {
   const [resetModal, setResetModal] = useState(null);
   const [newPassword, setNewPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
+  const [resetting, setResetting] = useState(false);
 
   const [ordersModalUser, setOrdersModalUser] = useState(null);
+  const [createdUserShare, setCreatedUserShare] = useState(null);
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [creating, setCreating] = useState(false);
@@ -88,6 +92,7 @@ export default function UsersTab({ showToast, onStatsChange }) {
   const [roleTarget, setRoleTarget] = useState(null);
   const [resetError, setResetError] = useState('');
   const [loadError, setLoadError] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(25);
 
   const isMobileValid = /^[0-9]{10}$/.test(createData.mobileNumber);
   const isSearching = searchQuery.trim().length > 0;
@@ -112,6 +117,10 @@ export default function UsersTab({ showToast, onStatsChange }) {
   useEffect(() => {
     fetchAll();
   }, [fetchAll]);
+
+  useEffect(() => {
+    setVisibleCount(25);
+  }, [view, searchQuery]);
 
   useEffect(() => {
     const trimmed = searchQuery.trim();
@@ -221,10 +230,12 @@ export default function UsersTab({ showToast, onStatsChange }) {
   };
 
   const handleResetPassword = async () => {
+    if (resetting) return;
     if (newPassword.length < 6) {
       setResetError('Password must be at least 6 characters');
       return;
     }
+    setResetting(true);
     setResetError('');
     try {
       await API.patch(`/api/v1/users/admin/users/${resetModal}/reset-password`, {
@@ -233,13 +244,20 @@ export default function UsersTab({ showToast, onStatsChange }) {
       showToast('Password reset successfully', 'success');
       setResetModal(null);
       setNewPassword('');
-    } catch {
-      setResetError('Failed to reset password');
+      setShowPass(false);
+    } catch (err) {
+      setResetError(getErrorMessage(err, 'Failed to reset password'));
+    } finally {
+      setResetting(false);
     }
   };
 
   const handleCreateUser = async () => {
-    if (!createData.username || !createData.password || !createData.mobileNumber) {
+    const cleanUsername = createData.username.trim().toLowerCase();
+    const cleanEmail = createData.email.trim().toLowerCase();
+    const plainPassword = createData.password;
+
+    if (!cleanUsername || !plainPassword || !createData.mobileNumber) {
       setCreateError('Username, password and mobile number are required');
       return;
     }
@@ -247,20 +265,32 @@ export default function UsersTab({ showToast, onStatsChange }) {
       setCreateError('Enter a valid 10-digit mobile number');
       return;
     }
-    if (createData.password.length < 6) {
+    if (plainPassword.length < 6) {
       setCreateError('Password must be at least 6 characters');
       return;
     }
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setCreateError('Enter a valid email address');
+      return;
+    }
 
+    Keyboard.dismiss();
     setCreating(true);
     setCreateError('');
     try {
-      const res = await API.post('/api/v1/users/admin/create-user', createData);
+      const payload = {
+        username: cleanUsername,
+        password: plainPassword,
+        mobileNumber: createData.mobileNumber,
+        role: createData.role,
+      };
+      if (cleanEmail) payload.email = cleanEmail;
+      const res = await API.post('/api/v1/users/admin/create-user', payload);
       const newUser = res.data.data;
       if (newUser.role === 'admin') setAdmins(prev => [newUser, ...prev]);
       else setRegularUsers(prev => [newUser, ...prev]);
       onStatsChange?.();
-      showToast('User created successfully', 'success');
+      setSearchQuery('');
       setShowCreateForm(false);
       setCreateData({
         username: '',
@@ -270,6 +300,7 @@ export default function UsersTab({ showToast, onStatsChange }) {
         role: 'user',
       });
       setView(newUser.role === 'admin' ? 'admins' : 'users');
+      setCreatedUserShare({ user: newUser, plainPassword });
     } catch (err) {
       setCreateError(getErrorMessage(err, 'Failed to create user'));
     } finally {
@@ -307,6 +338,7 @@ export default function UsersTab({ showToast, onStatsChange }) {
   }
 
   const closeReset = () => {
+    if (resetting) return;
     setResetModal(null);
     setNewPassword('');
     setResetError('');
@@ -582,7 +614,7 @@ export default function UsersTab({ showToast, onStatsChange }) {
         </View>
       ) : (
         <View style={styles.sectionGap}>
-          {displayList.map(user => {
+          {displayList.slice(0, visibleCount).map(user => {
             const menuOpen = openMenuId === user._id;
             return (
               <View key={user._id} style={styles.userCard}>
@@ -728,6 +760,17 @@ export default function UsersTab({ showToast, onStatsChange }) {
               </View>
             );
           })}
+          {displayList.length > visibleCount && (
+            <Pressable
+              onPress={() => setVisibleCount(c => c + 25)}
+              style={({ pressed }) => [styles.loadMoreBtn, pressed && styles.pressed]}
+              accessibilityRole="button"
+            >
+              <Text style={styles.loadMoreText}>
+                Show more ({displayList.length - visibleCount} remaining)
+              </Text>
+            </Pressable>
+          )}
         </View>
       )}
 
@@ -781,12 +824,21 @@ export default function UsersTab({ showToast, onStatsChange }) {
             <View style={styles.modalActions}>
               <Pressable
                 onPress={closeReset}
-                style={styles.modalCancelBtn}
+                disabled={resetting}
+                style={[styles.modalCancelBtn, resetting && styles.disabled]}
               >
                 <Text style={styles.modalCancelText}>Cancel</Text>
               </Pressable>
-              <Pressable onPress={handleResetPassword} style={styles.modalSaveBtn}>
-                <Text style={styles.modalSaveText}>Reset</Text>
+              <Pressable
+                onPress={handleResetPassword}
+                disabled={resetting}
+                style={[styles.modalSaveBtn, resetting && styles.disabled]}
+              >
+                {resetting ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Text style={styles.modalSaveText}>Reset</Text>
+                )}
               </Pressable>
             </View>
           </View>
@@ -824,6 +876,16 @@ export default function UsersTab({ showToast, onStatsChange }) {
           onClose={() => setOrdersModalUser(null)}
         />
       )}
+
+      <CreatedUserModal
+        visible={!!createdUserShare}
+        user={createdUserShare?.user}
+        plainPassword={createdUserShare?.plainPassword}
+        onClose={() => {
+          setCreatedUserShare(null);
+          showToast('User created successfully', 'success');
+        }}
+      />
     </View>
   );
 }
@@ -837,6 +899,8 @@ const styles = StyleSheet.create({
   retryText: { fontSize: 13, fontWeight: '700', color: '#DC2626' },
   flex1: { flex: 1 },
   sectionGap: { gap: 12 },
+  loadMoreBtn: { alignItems: 'center', justifyContent: 'center', minHeight: 44, borderRadius: 999, backgroundColor: '#EFF6FF' },
+  loadMoreText: { fontSize: 13, fontWeight: '700', color: '#2563EB' },
   disabled: { opacity: 0.5 },
 
   headerRow: { gap: 12 },

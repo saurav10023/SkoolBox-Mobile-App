@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -21,6 +21,7 @@ import {
   Backpack,
   ChevronRight,
   Clock,
+  FileText,
   Footprints,
   LogOut,
   Menu,
@@ -31,7 +32,6 @@ import {
   Shirt,
   ShoppingBag,
   ShoppingCart,
-  User,
   X,
 } from 'lucide-react-native';
 import { useAdmin } from '@/context/AdminContext';
@@ -60,7 +60,7 @@ const navLinks = [
   { label: 'Socks', category: 'socks', Icon: Footprints },
 ];
 
-const Brand = ({ onPress }) => (
+const Brand = memo(({ onPress }) => (
   <Pressable onPress={onPress} style={styles.brand} accessibilityRole="button" accessibilityLabel="Skool Box Gumla, home">
     <Image source={logo} style={styles.logo} resizeMode="contain" />
     <View style={styles.brandText}>
@@ -68,10 +68,10 @@ const Brand = ({ onPress }) => (
       <Text style={styles.sub}>Gumla</Text>
     </View>
   </Pressable>
-);
+));
 
 // Photo or initial; purple for admins, blue for everyone else
-const Avatar = ({ user, size }) => {
+const Avatar = memo(({ user, size }) => {
   const color = user.role === 'admin' ? PURPLE : BLUE;
   const round = { width: size, height: size, borderRadius: size / 2 };
   return (
@@ -85,9 +85,9 @@ const Avatar = ({ user, size }) => {
       )}
     </View>
   );
-};
+});
 
-const IconButton = ({ label, onPress, children }) => (
+const IconButton = memo(({ label, onPress, children }) => (
   <Pressable
     onPress={onPress}
     style={({ pressed }) => [styles.iconBtn, pressed && styles.rowPressed]}
@@ -96,9 +96,9 @@ const IconButton = ({ label, onPress, children }) => (
   >
     {children}
   </Pressable>
-);
+));
 
-const MenuRow = ({ Icon, label, onPress, active, color = BLUE, badge = 0 }) => (
+const MenuRow = memo(({ Icon, label, onPress, active, color = BLUE, badge = 0 }) => (
   <Pressable
     onPress={onPress}
     accessibilityRole="button"
@@ -117,13 +117,13 @@ const MenuRow = ({ Icon, label, onPress, active, color = BLUE, badge = 0 }) => (
     )}
     <ChevronRight size={16} color="#9CA3AF" />
   </Pressable>
-);
+));
 
 /**
  * Rendered by the stack as the header for every main screen, so it receives
  * `navigation` and `route` as props. Scroll state comes from NavbarContext.
  */
-export default function Navbar({ navigation, route }) {
+function Navbar({ navigation, route }) {
   const nav = navigation;
   const insets = useSafeAreaInsets();
   const { width: screenW } = useWindowDimensions();
@@ -131,7 +131,7 @@ export default function Navbar({ navigation, route }) {
   const { totalBadgeCount, refreshAdminBadges } = useAdmin();
   const { showAlert } = useAppAlert();
   const { cartCount } = useCart();
-  const { scrolled, scrollToSection: scrollOnScreen } = useNavbarState();
+  const { scrollProgress, scrollToSection: scrollOnScreen } = useNavbarState();
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -152,16 +152,26 @@ export default function Navbar({ navigation, route }) {
   const openMenu = () => {
     if (isAdmin) refreshAdminBadges();
     setMenuMounted(true);
-    Animated.timing(slide, { toValue: 1, duration: 320, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    Animated.timing(slide, {
+      toValue: 1,
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+      isInteraction: false,
+    }).start();
   };
   const closeMenu = useCallback(
     after => {
-      Animated.timing(slide, { toValue: 0, duration: 240, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(
-        () => {
-          setMenuMounted(false);
-          after?.();
-        },
-      );
+      Animated.timing(slide, {
+        toValue: 0,
+        duration: 200,
+        easing: Easing.in(Easing.cubic),
+        useNativeDriver: true,
+        isInteraction: false,
+      }).start(() => {
+        setMenuMounted(false);
+        after?.();
+      });
     },
     [slide],
   );
@@ -379,7 +389,7 @@ export default function Navbar({ navigation, route }) {
 
   return (
     <>
-      <View style={[styles.wrap, scrolled && styles.wrapScrolled, { paddingTop: insets.top }]}>
+      <View style={[styles.wrap, { paddingTop: insets.top }]}>
         <View style={styles.bar}>
           <Brand onPress={goHome} />
 
@@ -428,51 +438,58 @@ export default function Navbar({ navigation, route }) {
             </IconButton>
           </View>
         </View>
+        <Animated.View
+          pointerEvents="none"
+          style={[styles.scrollDivider, { opacity: scrollProgress }]}
+        />
       </View>
 
-      {/* ── Search screen ── */}
-      <Modal
-        visible={searchOpen}
-        animationType="fade"
-        onShow={() => setTimeout(() => inputRef.current?.focus(), 80)}
-        onRequestClose={closeSearch}
-        statusBarTranslucent
-      >
-        <View style={[styles.searchScreen, { paddingTop: insets.top }]}>
-          <View style={styles.searchBar}>
-            <View style={styles.searchField}>
-              <Search size={18} color="#9CA3AF" />
-              <TextInput
-                ref={inputRef}
-                value={query}
-                onChangeText={setQuery}
-                onSubmitEditing={goToResults}
-                placeholder="Search uniforms, bags, socks"
-                placeholderTextColor="#9CA3AF"
-                returnKeyType="search"
-                style={styles.searchInput}
-              />
-              {!!query && (
-                <Pressable onPress={() => setQuery('')} hitSlop={12} accessibilityLabel="Clear text">
-                  <X size={16} color="#6B7280" />
-                </Pressable>
-              )}
+      {/* ── Search screen (lazy-mounted so inactive headers don't hold native modals) ── */}
+      {searchOpen && (
+        <Modal
+          visible
+          animationType="fade"
+          onShow={() => setTimeout(() => inputRef.current?.focus(), 60)}
+          onRequestClose={closeSearch}
+          statusBarTranslucent
+        >
+          <View style={[styles.searchScreen, { paddingTop: insets.top }]}>
+            <View style={styles.searchBar}>
+              <View style={styles.searchField}>
+                <Search size={18} color="#9CA3AF" />
+                <TextInput
+                  ref={inputRef}
+                  value={query}
+                  onChangeText={setQuery}
+                  onSubmitEditing={goToResults}
+                  placeholder="Search uniforms, bags, socks"
+                  placeholderTextColor="#9CA3AF"
+                  returnKeyType="search"
+                  style={styles.searchInput}
+                />
+                {!!query && (
+                  <Pressable onPress={() => setQuery('')} hitSlop={12} accessibilityLabel="Clear text">
+                    <X size={16} color="#6B7280" />
+                  </Pressable>
+                )}
+              </View>
+              <Pressable onPress={closeSearch} hitSlop={12} accessibilityRole="button">
+                <Text style={styles.cancel}>Cancel</Text>
+              </Pressable>
             </View>
-            <Pressable onPress={closeSearch} hitSlop={12} accessibilityRole="button">
-              <Text style={styles.cancel}>Cancel</Text>
-            </Pressable>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24 }}
+            >
+              {renderResults()}
+            </ScrollView>
           </View>
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: insets.bottom + 24 }}
-          >
-            {renderResults()}
-          </ScrollView>
-        </View>
-      </Modal>
+        </Modal>
+      )}
 
       {/* ── Slide-over menu ── */}
-      <Modal visible={menuMounted} transparent animationType="none" onRequestClose={() => closeMenu()} statusBarTranslucent>
+      {menuMounted && (
+        <Modal visible transparent animationType="none" onRequestClose={() => closeMenu()} statusBarTranslucent>
         <View style={styles.menuRoot}>
           <Animated.View style={[styles.backdrop, { opacity: slide }]}>
             <Pressable style={{ flex: 1 }} onPress={() => closeMenu()} accessibilityLabel="Close menu" />
@@ -540,6 +557,20 @@ export default function Navbar({ navigation, route }) {
                 active={route.name === 'Contact'}
                 onPress={() => closeMenu(() => nav.navigate('Contact'))}
               />
+
+              <Text style={[styles.sectionLabel, styles.menuLabel]}>Legal</Text>
+              <MenuRow
+                Icon={ShieldCheck}
+                label="Privacy Policy"
+                active={route.name === 'Legal' && route.params?.tab !== 'terms'}
+                onPress={() => closeMenu(() => nav.navigate('Legal', { tab: 'privacy' }))}
+              />
+              <MenuRow
+                Icon={FileText}
+                label="Terms of Service"
+                active={route.name === 'Legal' && route.params?.tab === 'terms'}
+                onPress={() => closeMenu(() => nav.navigate('Legal', { tab: 'terms' }))}
+              />
             </ScrollView>
 
             <View style={styles.sheetFooter}>
@@ -561,14 +592,17 @@ export default function Navbar({ navigation, route }) {
             </View>
           </Animated.View>
         </View>
-      </Modal>
+        </Modal>
+      )}
     </>
   );
 }
 
+export default memo(Navbar);
+
 const styles = StyleSheet.create({
-  wrap: { backgroundColor: '#FFFFFF', borderBottomWidth: 1, borderBottomColor: 'transparent' },
-  wrapScrolled: { borderBottomColor: '#EEF2F7', elevation: 3 },
+  wrap: { backgroundColor: '#FFFFFF' },
+  scrollDivider: { height: StyleSheet.hairlineWidth * 2, backgroundColor: '#E2E8F0' },
   bar: {
     height: NAVBAR_HEIGHT,
     flexDirection: 'row',

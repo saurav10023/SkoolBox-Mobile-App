@@ -1,244 +1,77 @@
 // src/admin/Products.jsx
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Image,
+  ActivityIndicator,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import {
   AlertCircle,
-  AlertTriangle,
+  ArrowUpDown,
   ChevronDown,
-  Eye,
-  EyeOff,
   Package,
-  PackageX,
-  Pencil,
   Plus,
   RefreshCw,
-  Trash2,
-  Users,
+  Search,
+  X,
 } from 'lucide-react-native';
-import API from '@/api/axios';
+import API, { getErrorMessage } from '@/api/axios';
 import { queryClient } from '@/api/queryClient';
 import Pulse from '@/components/Pulse';
 import ConfirmModal from './ConfirmModal';
 import ProductBuyersModal from './ProductBuyersModal';
+import ProductCard from './ProductCard';
+import ProductDetailSheet from './ProductDetailSheet';
 import ProductModal from './ProductModal';
 import StockModal from './StockModal';
+import { COLORS, getCategory, getMinPrice, getStockStatus, titleCase } from './productUtils';
 
-const SIZE_LOW_THRESHOLD = 3;
-const TOTAL_LOW_THRESHOLD = 5;
+const GAP = 10;
+const MIN_CARD_WIDTH = 330;
 
-const getStockStatus = product => {
-  const sizes = product.sizes || [];
-  const withStock = sizes.map(s => ({ ...s, stockNum: Number(s.stock) || 0 }));
-  const total = withStock.reduce((a, s) => a + s.stockNum, 0);
-  const outOfStock = sizes.length === 0 || withStock.every(s => s.stockNum === 0);
-  const anySizeCriticallyLow = withStock.some(
-    s => s.stockNum > 0 && s.stockNum < SIZE_LOW_THRESHOLD,
-  );
-  const totalLow = total > 0 && total < TOTAL_LOW_THRESHOLD;
-  const lowStock = !outOfStock && (anySizeCriticallyLow || totalLow);
-  return { total, outOfStock, lowStock, sizes: withStock };
-};
+const STATUS_FILTERS = [
+  { key: 'all', label: 'All', color: COLORS.primary, test: () => true },
+  { key: 'low', label: 'Low stock', color: COLORS.warn, test: p => getStockStatus(p).lowStock },
+  { key: 'out', label: 'Out of stock', color: COLORS.danger, test: p => getStockStatus(p).outOfStock },
+  { key: 'hidden', label: 'Hidden', color: COLORS.body, test: p => !p.isAvailable },
+];
 
-const ProductRowCard = ({
-  product,
-  expanded,
-  onToggle,
-  onEdit,
-  onStock,
-  onBuyers,
-  onToggleAvailability,
-  onDelete,
-}) => {
-  const minPrice = product.sizes?.length
-    ? Math.min(...product.sizes.map(s => Number(s.price) || 0))
-    : null;
-  const maxPrice = product.sizes?.length
-    ? Math.max(...product.sizes.map(s => Number(s.price) || 0))
-    : null;
-  const status = getStockStatus(product);
+const byName = (a, b) => String(a.name).localeCompare(String(b.name));
+const SORTS = [
+  { label: 'Name', compare: byName },
+  { label: 'Lowest stock', compare: (a, b) => getStockStatus(a).total - getStockStatus(b).total || byName(a, b) },
+  { label: 'Price', compare: (a, b) => (getMinPrice(a) ?? 0) - (getMinPrice(b) ?? 0) || byName(a, b) },
+];
 
-  return (
-    <View style={[styles.productCard, expanded && styles.productCardExpanded]}>
-      <Pressable
-        onPress={onToggle}
-        accessibilityRole="button"
-        accessibilityState={{ expanded }}
-        style={({ pressed }) => [styles.cardSummary, pressed && styles.pressed]}
-      >
-        <View style={styles.thumbBox}>
-          {product.images?.[0] ? (
-            <Image source={{ uri: product.images[0] }} style={styles.thumbImg} resizeMode="cover" />
-          ) : (
-            <View style={styles.thumbFallback}>
-              <Package size={18} color="#9CA3AF" />
-            </View>
-          )}
-        </View>
-
-        <View style={styles.flex1}>
-          <Text style={styles.productName} numberOfLines={2}>
-            {product.name}
-          </Text>
-          <View style={styles.metaRow}>
-            <Text style={styles.priceText}>
-              {minPrice === null
-                ? '—'
-                : minPrice === maxPrice
-                  ? `₹${minPrice}`
-                  : `₹${minPrice}–${maxPrice}`}
-            </Text>
-            <Text style={[styles.stockText, status.outOfStock && { color: '#EF4444' }]}>
-              {status.total} in stock
-            </Text>
-            <View
-              style={[
-                styles.statusBadge,
-                { backgroundColor: product.isAvailable ? '#DCFCE7' : '#FEE2E2' },
-              ]}
-            >
-              <Text
-                style={[
-                  styles.statusBadgeText,
-                  { color: product.isAvailable ? '#15803D' : '#DC2626' },
-                ]}
-              >
-                {product.isAvailable ? 'Active' : 'Hidden'}
-              </Text>
-            </View>
-            {status.outOfStock ? (
-              <View style={[styles.statusBadge, { backgroundColor: '#FEE2E2' }]}>
-                <PackageX size={10} color="#DC2626" />
-                <Text style={[styles.statusBadgeText, { color: '#DC2626' }]}>Out of stock</Text>
-              </View>
-            ) : status.lowStock ? (
-              <View style={[styles.statusBadge, { backgroundColor: '#FEF3C7' }]}>
-                <AlertTriangle size={10} color="#B45309" />
-                <Text style={[styles.statusBadgeText, { color: '#B45309' }]}>Low stock</Text>
-              </View>
-            ) : null}
-          </View>
-        </View>
-
-        <ChevronDown
-          size={18}
-          color="#9CA3AF"
-          style={expanded ? { transform: [{ rotate: '180deg' }] } : undefined}
-        />
-      </Pressable>
-
-      {expanded && (
-        <View style={styles.expandedBody}>
-          {(product.images?.length ?? 0) > 0 && (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.imgsStrip}>
-              {product.images.map((img, i) => (
-                <Image key={i} source={{ uri: img }} style={styles.expandedImg} resizeMode="cover" />
-              ))}
-            </ScrollView>
-          )}
-
-          <View style={styles.catDescBlock}>
-            <View style={styles.catPill}>
-              <Text style={styles.catPillText}>{product.category}</Text>
-            </View>
-            {!!product.description && (
-              <Text style={styles.descText}>{product.description}</Text>
-            )}
-          </View>
-
-          {(product.sizes?.length ?? 0) > 0 && (
-            <View style={styles.sizeTable}>
-              <View style={styles.sizeTableHeader}>
-                <Text style={[styles.tableColHead, { flex: 1 }]}>Size</Text>
-                <Text style={[styles.tableColHead, { flex: 1 }]}>Price</Text>
-                <Text style={[styles.tableColHead, { flex: 1 }]}>Stock</Text>
-              </View>
-              {status.sizes.map((s, i) => {
-                const isOut = s.stockNum === 0;
-                const isLow = !isOut && s.stockNum < SIZE_LOW_THRESHOLD;
-                return (
-                  <View key={i} style={styles.sizeTableRow}>
-                    <Text style={[styles.tableCell, { flex: 1, fontWeight: '700' }]}>{s.size}</Text>
-                    <Text style={[styles.tableCell, { flex: 1 }]}>₹{s.price}</Text>
-                    <Text
-                      style={[
-                        styles.tableCell,
-                        {
-                          flex: 1,
-                          fontWeight: '700',
-                          color: isOut ? '#EF4444' : isLow ? '#D97706' : '#374151',
-                        },
-                      ]}
-                    >
-                      {isOut ? 'Out of stock' : isLow ? `${s.stockNum} (low)` : s.stockNum}
-                    </Text>
-                  </View>
-                );
-              })}
-            </View>
-          )}
-
-          <View style={styles.actionsRow}>
-            <Pressable onPress={() => onEdit(product)} style={styles.actionBtn}>
-              <Pencil size={16} color="#374151" />
-              <Text style={styles.actionBtnText}>Edit</Text>
-            </Pressable>
-            <Pressable onPress={() => onStock(product)} style={styles.actionBtn}>
-              <RefreshCw size={16} color="#374151" />
-              <Text style={styles.actionBtnText}>Stock</Text>
-            </Pressable>
-            <Pressable onPress={() => onBuyers(product)} style={styles.actionBtn}>
-              <Users size={16} color="#374151" />
-              <Text style={styles.actionBtnText}>Buyers</Text>
-            </Pressable>
-            <Pressable
-              onPress={() => onToggleAvailability(product)}
-              accessibilityRole="button"
-              style={styles.actionBtn}
-            >
-              {product.isAvailable ? (
-                <EyeOff size={16} color="#374151" />
-              ) : (
-                <Eye size={16} color="#374151" />
-              )}
-              <Text style={styles.actionBtnText}>
-                {product.isAvailable ? 'Hide' : 'Show'}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => onDelete(product._id)}
-              style={[styles.actionBtn, styles.actionBtnDanger]}
-            >
-              <Trash2 size={16} color="#DC2626" />
-              <Text style={[styles.actionBtnText, { color: '#DC2626' }]}>Delete</Text>
-            </Pressable>
-          </View>
-        </View>
-      )}
-    </View>
-  );
-};
+// Uniforms stay first, the rest are alphabetical.
+const compareCategories = (a, b) =>
+  Number(b.includes('uniform')) - Number(a.includes('uniform')) || a.localeCompare(b);
 
 export default function Products({ showToast, onStatsChange }) {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [editProduct, setEditProduct] = useState(null);
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [stockProduct, setStockProduct] = useState(null);
-  const [buyersProduct, setBuyersProduct] = useState(null);
-  const [confirm, setConfirm] = useState(null);
-  const [expandedIds, setExpandedIds] = useState(() => new Set());
-  const [openCategory, setOpenCategory] = useState(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState(false);
-  const [showAllAlerts, setShowAllAlerts] = useState(false);
+  const [query, setQuery] = useState('');
+  const [statusKey, setStatusKey] = useState('all');
+  const [category, setCategory] = useState('all');
+  const [sortIndex, setSortIndex] = useState(0);
+  const [collapsed, setCollapsed] = useState({});
+  const [width, setWidth] = useState(0);
+  const [busyId, setBusyId] = useState(null);
+  // One sheet at a time: { type: 'detail' | 'add' | 'edit' | 'stock' | 'buyers' | 'delete', id }
+  const [sheet, setSheet] = useState(null);
+  const timer = useRef(null);
+
+  useEffect(() => () => clearTimeout(timer.current), []);
 
   const fetchProducts = useCallback(async () => {
+    setRefreshing(true);
     try {
       const res = await API.get('/api/v1/products', { params: { limit: 500 } });
       setProducts(res.data.data || []);
@@ -248,6 +81,7 @@ export default function Products({ showToast, onStatsChange }) {
       showToast('Failed to fetch products', 'error');
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, [showToast]);
 
@@ -255,81 +89,96 @@ export default function Products({ showToast, onStatsChange }) {
     fetchProducts();
   }, [fetchProducts]);
 
-  const handleProductSaved = useCallback(() => {
-    fetchProducts();
+  const notifyChange = useCallback(() => {
     onStatsChange?.();
     queryClient.invalidateQueries({ queryKey: ['products'] });
-  }, [fetchProducts, onStatsChange]);
+  }, [onStatsChange]);
+
+  const handleProductSaved = useCallback(() => {
+    fetchProducts();
+    notifyChange();
+  }, [fetchProducts, notifyChange]);
+
+  const handleToggle = useCallback(
+    async product => {
+      setBusyId(product._id);
+      try {
+        const res = await API.patch(`/api/v1/products/${product._id}/toggle-availability`);
+        const { isAvailable } = res.data.data;
+        setProducts(prev => prev.map(p => (p._id === product._id ? { ...p, isAvailable } : p)));
+        notifyChange();
+        showToast(isAvailable ? 'Product is now visible' : 'Product hidden', 'success');
+      } catch (err) {
+        showToast(getErrorMessage(err, 'Failed to change visibility'), 'error');
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [notifyChange, showToast],
+  );
 
   const handleDelete = async id => {
+    setSheet(null);
+    setBusyId(id);
     try {
       await API.delete(`/api/v1/products/${id}`);
       setProducts(prev => prev.filter(p => p._id !== id));
-      onStatsChange?.();
-      queryClient.invalidateQueries({ queryKey: ['products'] });
+      notifyChange();
       showToast('Product deleted', 'success');
-    } catch {
-      showToast('Failed to delete product', 'error');
+    } catch (err) {
+      showToast(getErrorMessage(err, 'Failed to delete product'), 'error');
     } finally {
-      setConfirm(null);
+      setBusyId(null);
     }
   };
 
-  const handleToggle = async product => {
-    try {
-      const res = await API.patch(`/api/v1/products/${product._id}/toggle-availability`);
-      setProducts(prev =>
-        prev.map(p =>
-          p._id === product._id ? { ...p, isAvailable: res.data.data.isAvailable } : p,
-        ),
-      );
-      onStatsChange?.();
-      queryClient.invalidateQueries({ queryKey: ['products'] });
-      showToast(`Product ${res.data.data.isAvailable ? 'enabled' : 'disabled'}`, 'success');
-    } catch {
-      showToast('Failed to toggle availability', 'error');
-    }
+  const openDetail = useCallback(p => setSheet({ type: 'detail', id: p._id }), []);
+  const openStock = useCallback(p => setSheet({ type: 'stock', id: p._id }), []);
+  const closeSheet = useCallback(() => setSheet(null), []);
+
+  // iOS cannot present a modal while another is still closing, so wait briefly.
+  const switchSheet = next => {
+    setSheet(null);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setSheet(next), Platform.OS === 'ios' ? 350 : 0);
   };
 
-  const toggleExpanded = id => {
-    setExpandedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
+  const categories = useMemo(
+    () => [...new Set(products.map(getCategory))].sort(compareCategories),
+    [products],
+  );
+  const activeCategory = categories.includes(category) ? category : 'all';
 
-  const grouped = products.reduce((acc, p) => {
-    const cat = p.category?.trim() || 'Uncategorized';
-    if (!acc[cat]) acc[cat] = [];
-    acc[cat].push(p);
-    return acc;
-  }, {});
-  const categories = Object.keys(grouped).sort((a, b) => a.localeCompare(b));
+  // Search and category first, so the status counts match what a tap will show.
+  const scoped = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return products.filter(
+      p =>
+        (activeCategory === 'all' || getCategory(p) === activeCategory) &&
+        (!q || `${p.name} ${getCategory(p)}`.toLowerCase().includes(q)),
+    );
+  }, [products, query, activeCategory]);
 
-  const activeCategory = categories.includes(openCategory)
-    ? openCategory
-    : categories.find(c => c.toLowerCase().includes('uniform')) || categories[0];
+  const statusFilter = STATUS_FILTERS.find(f => f.key === statusKey);
 
-  const outOfStockProducts = [];
-  const lowStockProducts = [];
-  products.forEach(p => {
-    const status = getStockStatus(p);
-    if (status.outOfStock) outOfStockProducts.push(p);
-    else if (status.lowStock) lowStockProducts.push(p);
-  });
+  const sections = useMemo(() => {
+    const list = scoped.filter(statusFilter.test).sort(SORTS[sortIndex].compare);
+    return categories
+      .map(name => ({ name, items: list.filter(p => getCategory(p) === name) }))
+      .filter(section => section.items.length > 0);
+  }, [scoped, statusFilter, sortIndex, categories]);
 
-  const jumpToProduct = product => {
-    setOpenCategory(product.category?.trim() || 'Uncategorized');
-    setExpandedIds(prev => new Set(prev).add(product._id));
-  };
+  const columns = Math.max(1, Math.floor((width + GAP) / (MIN_CARD_WIDTH + GAP)));
+  const cardStyle = columns > 1 ? { width: Math.floor((width - GAP * (columns - 1)) / columns) } : null;
+
+  const selected = products.find(p => p._id === sheet?.id);
+  const hasFilters = query || statusKey !== 'all' || activeCategory !== 'all';
 
   if (loading) {
     return (
-      <View style={styles.sectionGap}>
-        {[1, 2, 3].map(i => (
-          <Pulse key={i} style={{ height: 96, borderRadius: 22 }} />
+      <View style={styles.gap}>
+        {[1, 2, 3, 4].map(i => (
+          <Pulse key={i} style={styles.skeleton} />
         ))}
       </View>
     );
@@ -337,196 +186,194 @@ export default function Products({ showToast, onStatsChange }) {
 
   if (loadError && products.length === 0) {
     return (
-      <View style={styles.errorBox} accessibilityRole="alert">
-        <AlertCircle size={18} color="#DC2626" />
-        <Text style={styles.errorText}>Could not load products.</Text>
+      <View style={styles.stateBox} accessibilityRole="alert">
+        <AlertCircle size={28} color={COLORS.danger} />
+        <Text style={styles.stateTitle}>Could not load products</Text>
         <Pressable
           onPress={() => {
             setLoading(true);
             fetchProducts();
           }}
-          hitSlop={14}
+          style={styles.primaryBtn}
           accessibilityRole="button"
         >
-          <Text style={styles.errorText}>Retry</Text>
+          <Text style={styles.primaryText}>Retry</Text>
         </Pressable>
       </View>
     );
   }
 
-  const alertProducts = [...outOfStockProducts, ...lowStockProducts];
-
   return (
-    <View style={styles.sectionGap}>
-      <View style={styles.topRow}>
-        <Text style={styles.countText}>
-          {products.length} {products.length === 1 ? 'product' : 'products'}
-        </Text>
-        <Pressable onPress={() => setShowAddModal(true)} style={styles.addBtn}>
-          <Plus size={15} color="#fff" />
-          <Text style={styles.addBtnText}>Add product</Text>
+    <View style={styles.gap} onLayout={e => setWidth(e.nativeEvent.layout.width)}>
+      <View style={styles.row}>
+        <View style={styles.searchBox}>
+          <Search size={17} color={COLORS.faint} />
+          <TextInput
+            value={query}
+            onChangeText={setQuery}
+            placeholder={`Search ${products.length} products`}
+            placeholderTextColor={COLORS.faint}
+            returnKeyType="search"
+            autoCorrect={false}
+            style={styles.searchInput}
+          />
+          {!!query && (
+            <Pressable onPress={() => setQuery('')} hitSlop={12} accessibilityLabel="Clear search">
+              <X size={16} color={COLORS.muted} />
+            </Pressable>
+          )}
+        </View>
+        <Pressable onPress={() => setSheet({ type: 'add' })} style={styles.primaryBtn} accessibilityRole="button" accessibilityLabel="Add product">
+          <Plus size={17} color="#FFFFFF" />
+          <Text style={styles.primaryText}>Add</Text>
         </Pressable>
       </View>
 
-      {(outOfStockProducts.length > 0 || lowStockProducts.length > 0) && (
-        <View style={styles.alertsWrap}>
-          <View style={styles.alertsSummary}>
-            <View style={styles.alertAmberCard}>
-              <View style={styles.alertAmberChip}>
-                <AlertTriangle size={16} color="#B45309" />
-              </View>
-              <View>
-                <Text style={styles.alertAmberNum}>{lowStockProducts.length}</Text>
-                <Text style={styles.alertAmberLabel}>Low stock</Text>
-              </View>
-            </View>
-            <View style={styles.alertRedCard}>
-              <View style={styles.alertRedChip}>
-                <PackageX size={16} color="#B91C1C" />
-              </View>
-              <View>
-                <Text style={styles.alertRedNum}>{outOfStockProducts.length}</Text>
-                <Text style={styles.alertRedLabel}>Out of stock</Text>
-              </View>
-            </View>
-          </View>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
+        {STATUS_FILTERS.map(filter => {
+          const active = statusKey === filter.key;
+          return (
+            <Pressable
+              key={filter.key}
+              onPress={() => setStatusKey(filter.key)}
+              style={[styles.statusChip, active && { borderColor: filter.color, backgroundColor: COLORS.subtle }]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+            >
+              <Text style={[styles.statusCount, { color: filter.color }]}>
+                {scoped.filter(filter.test).length}
+              </Text>
+              <Text style={styles.chipText}>{filter.label}</Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
 
-          <View style={styles.alertsList}>
-            {(showAllAlerts ? alertProducts : alertProducts.slice(0, 3)).map((product, idx) => {
-              const status = getStockStatus(product);
-              return (
-                <Pressable
-                  key={product._id}
-                  onPress={() => jumpToProduct(product)}
-                  style={[styles.alertListRow, idx > 0 && styles.alertRowBorder]}
-                >
-                  <View style={styles.alertRowThumb}>
-                    {product.images?.[0] ? (
-                      <Image source={{ uri: product.images[0] }} style={styles.thumbImg} />
-                    ) : (
-                      <Package size={14} color="#9CA3AF" />
-                    )}
-                  </View>
-                  <Text style={styles.alertRowName} numberOfLines={1}>
-                    {product.name}
-                  </Text>
-                  <View
-                    style={[
-                      styles.statusBadge,
-                      { backgroundColor: status.outOfStock ? '#FEE2E2' : '#FEF3C7' },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.statusBadgeText,
-                        { color: status.outOfStock ? '#DC2626' : '#B45309' },
-                      ]}
-                    >
-                      {status.outOfStock ? 'Out of stock' : `${status.total} left`}
-                    </Text>
-                  </View>
-                </Pressable>
-              );
-            })}
-            {alertProducts.length > 3 && (
+      {categories.length > 1 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipsRow}>
+          {['all', ...categories].map(name => {
+            const active = activeCategory === name;
+            return (
               <Pressable
-                onPress={() => setShowAllAlerts(v => !v)}
-                accessibilityRole="button"
-                style={[styles.showAll, styles.alertRowBorder]}
+                key={name}
+                onPress={() => setCategory(name)}
+                style={[styles.categoryChip, active && styles.categoryActive]}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
               >
-                <Text style={styles.showAllText}>
-                  {showAllAlerts ? 'Show less' : `Show all ${alertProducts.length}`}
+                <Text style={[styles.chipText, active && styles.categoryActiveText]}>
+                  {name === 'all' ? 'All categories' : titleCase(name)}
                 </Text>
               </Pressable>
-            )}
-          </View>
-        </View>
+            );
+          })}
+        </ScrollView>
       )}
 
-      {products.length === 0 ? (
-        <View style={styles.emptyCard}>
-          <Package size={32} color="#9CA3AF" />
-          <Text style={styles.emptyText}>No products yet</Text>
+      <View style={styles.toolbar}>
+        <Pressable onPress={() => setSortIndex(i => (i + 1) % SORTS.length)} style={styles.toolBtn} accessibilityRole="button" accessibilityHint="Changes the sort order">
+          <ArrowUpDown size={14} color={COLORS.muted} />
+          <Text style={styles.toolText}>Sort: {SORTS[sortIndex].label}</Text>
+        </Pressable>
+        <Pressable onPress={fetchProducts} disabled={refreshing} style={styles.toolBtn} accessibilityRole="button">
+          {refreshing ? (
+            <ActivityIndicator size="small" color={COLORS.muted} />
+          ) : (
+            <RefreshCw size={14} color={COLORS.muted} />
+          )}
+          <Text style={styles.toolText}>Refresh</Text>
+        </Pressable>
+      </View>
+
+      {sections.length === 0 ? (
+        <View style={styles.stateBox}>
+          <Package size={32} color={COLORS.faint} />
+          <Text style={styles.stateTitle}>
+            {products.length === 0 ? 'No products yet' : 'No matching products'}
+          </Text>
+          {hasFilters ? (
+            <Pressable
+              onPress={() => {
+                setQuery('');
+                setStatusKey('all');
+                setCategory('all');
+              }}
+              style={styles.toolBtn}
+              accessibilityRole="button"
+            >
+              <Text style={styles.link}>Clear filters</Text>
+            </Pressable>
+          ) : null}
         </View>
       ) : (
-        <View style={styles.sectionGap}>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.catTabsRow}
-          >
-            {categories.map(category => {
-              const isActive = activeCategory === category;
-              return (
-                <Pressable
-                  key={category}
-                  onPress={() => setOpenCategory(category)}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: isActive }}
-                  style={[styles.catTab, isActive && styles.catTabActive]}
-                >
-                  <Text style={[styles.catTabText, isActive && styles.catTabTextActive]}>
-                    {category.charAt(0).toUpperCase() + category.slice(1)} ({grouped[category].length})
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-
-          {activeCategory && (
-            <View style={styles.sectionGap}>
-              {grouped[activeCategory].map(product => (
-                <ProductRowCard
-                  key={product._id}
-                  product={product}
-                  expanded={expandedIds.has(product._id)}
-                  onToggle={() => toggleExpanded(product._id)}
-                  onEdit={setEditProduct}
-                  onStock={setStockProduct}
-                  onBuyers={setBuyersProduct}
-                  onToggleAvailability={handleToggle}
-                  onDelete={setConfirm}
-                />
-              ))}
+        sections.map(section => {
+          // Searching or filtering always opens sections, so no match stays hidden.
+          const closed = !hasFilters && !!collapsed[section.name];
+          return (
+            <View key={section.name} style={styles.gap}>
+              <Pressable
+                onPress={() => setCollapsed(prev => ({ ...prev, [section.name]: !prev[section.name] }))}
+                disabled={!!hasFilters}
+                style={styles.sectionHeader}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: !closed }}
+              >
+                <Text style={styles.sectionTitle}>{titleCase(section.name)}</Text>
+                <Text style={styles.sectionCount}>{section.items.length}</Text>
+                <View style={styles.divider} />
+                {!hasFilters && (
+                  <ChevronDown size={16} color={COLORS.faint} style={closed ? styles.rotated : undefined} />
+                )}
+              </Pressable>
+              {!closed && (
+                <View style={styles.grid}>
+                  {section.items.map(product => (
+                    <ProductCard
+                      key={product._id}
+                      product={product}
+                      busy={busyId === product._id}
+                      onOpen={openDetail}
+                      onStock={openStock}
+                      onToggle={handleToggle}
+                      style={cardStyle || styles.fullWidth}
+                    />
+                  ))}
+                </View>
+              )}
             </View>
-          )}
-        </View>
+          );
+        })
       )}
 
-      {showAddModal && (
+      {sheet?.type === 'detail' && selected && (
+        <ProductDetailSheet
+          product={selected}
+          busy={busyId === selected._id}
+          onClose={closeSheet}
+          onToggle={handleToggle}
+          onAction={type => switchSheet({ type, id: selected._id })}
+        />
+      )}
+      {(sheet?.type === 'add' || (sheet?.type === 'edit' && selected)) && (
         <ProductModal
-          onClose={() => setShowAddModal(false)}
+          product={sheet.type === 'edit' ? selected : undefined}
+          categories={categories.filter(c => c !== 'uncategorized')}
+          onClose={closeSheet}
           onSave={handleProductSaved}
           showToast={showToast}
         />
       )}
-      {editProduct && (
-        <ProductModal
-          product={editProduct}
-          onClose={() => setEditProduct(null)}
-          onSave={handleProductSaved}
-          showToast={showToast}
-        />
+      {sheet?.type === 'stock' && selected && (
+        <StockModal product={selected} onClose={closeSheet} onSave={handleProductSaved} showToast={showToast} />
       )}
-      {stockProduct && (
-        <StockModal
-          product={stockProduct}
-          onClose={() => setStockProduct(null)}
-          onSave={handleProductSaved}
-          showToast={showToast}
-        />
+      {sheet?.type === 'buyers' && selected && (
+        <ProductBuyersModal product={selected} onClose={closeSheet} />
       )}
-      {buyersProduct && (
-        <ProductBuyersModal
-          product={buyersProduct}
-          onClose={() => setBuyersProduct(null)}
-        />
-      )}
-      {confirm && (
+      {sheet?.type === 'delete' && selected && (
         <ConfirmModal
-          message="Delete this product? This cannot be undone."
-          onConfirm={() => handleDelete(confirm)}
-          onCancel={() => setConfirm(null)}
+          message={`Delete "${selected.name}"? This cannot be undone.`}
+          onConfirm={() => handleDelete(selected._id)}
+          onCancel={closeSheet}
         />
       )}
     </View>
@@ -534,90 +381,31 @@ export default function Products({ showToast, onStatsChange }) {
 }
 
 const styles = StyleSheet.create({
-  pressed: { opacity: 0.8 },
-  actionBtnDanger: { backgroundColor: '#FEF2F2' },
-  catTabTextActive: { color: '#FFFFFF' },
-  showAll: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  showAllText: { fontSize: 13, fontWeight: '700', color: '#2563EB' },
-  errorBox: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 12, backgroundColor: '#FEF2F2' },
-  errorText: { flexShrink: 1, marginRight: 'auto', fontSize: 13, fontWeight: '700', color: '#DC2626' },
-  flex1: { flex: 1 },
-  sectionGap: { gap: 12 },
-
-  topRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  countText: { fontSize: 13, fontWeight: '600', color: '#6B7280' },
-  addBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 18, borderRadius: 999, backgroundColor: '#2563EB' },
-  addBtnText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
-
-  alertsWrap: { gap: 10 },
-  alertsSummary: { flexDirection: 'row', gap: 10 },
-  alertAmberCard: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 22, backgroundColor: '#FFFBEB' },
-  alertAmberChip: { width: 40, height: 40, borderRadius: 999, backgroundColor: '#FEF3C7', alignItems: 'center', justifyContent: 'center' },
-  alertAmberNum: { fontSize: 18, fontWeight: '800', color: '#B45309' },
-  alertAmberLabel: { fontSize: 11, fontWeight: '600', color: '#D97706' },
-
-  alertRedCard: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 22, backgroundColor: '#FEF2F2' },
-  alertRedChip: { width: 40, height: 40, borderRadius: 999, backgroundColor: '#FEE2E2', alignItems: 'center', justifyContent: 'center' },
-  alertRedNum: { fontSize: 18, fontWeight: '800', color: '#B91C1C' },
-  alertRedLabel: { fontSize: 11, fontWeight: '600', color: '#DC2626' },
-
-  alertsList: { borderRadius: 22, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7', overflow: 'hidden' },
-  alertListRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
-  alertRowBorder: { borderTopWidth: 1, borderTopColor: '#EEF2F7' },
-  alertRowThumb: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    backgroundColor: '#EFF6FF',
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  alertRowName: { flex: 1, fontSize: 13, fontWeight: '600', color: '#374151' },
-
-  catTabsRow: { flexDirection: 'row', gap: 8, paddingVertical: 2 },
-  catTab: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7' },
-  catTabActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
-  catTabText: { fontSize: 12, fontWeight: '700', color: '#374151' },
-
-  productCard: { borderRadius: 22, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7', overflow: 'hidden' },
-  productCardExpanded: { borderColor: '#2563EB' },
-  cardSummary: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12 },
-  thumbBox: { width: 72, height: 72, borderRadius: 16, backgroundColor: '#F1F5F9', overflow: 'hidden' },
-  thumbImg: { width: '100%', height: '100%' },
-  thumbFallback: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  productName: { fontSize: 13, lineHeight: 18, fontWeight: '600', color: '#1F2937' },
-  metaRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 4, flexWrap: 'wrap' },
-  priceText: { fontSize: 17, fontWeight: '800', color: '#111827', width: '100%' },
-  stockText: { fontSize: 12, fontWeight: '600', color: '#6B7280' },
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  statusBadgeText: { fontSize: 11, fontWeight: '700' },
-
-  expandedBody: { padding: 14, borderTopWidth: 1, borderTopColor: '#EEF2F7', gap: 12 },
-  imgsStrip: { gap: 8 },
-  expandedImg: { width: 76, height: 76, borderRadius: 16 },
-  catDescBlock: { gap: 6 },
-  catPill: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: '#EFF6FF' },
-  catPillText: { fontSize: 11, fontWeight: '700', color: '#2563EB', textTransform: 'capitalize' },
-  descText: { fontSize: 13, color: '#6B7280', lineHeight: 19 },
-
-  sizeTable: { borderRadius: 16, backgroundColor: '#F8FAFC', overflow: 'hidden' },
-  sizeTableHeader: { flexDirection: 'row', paddingHorizontal: 12, paddingVertical: 8, backgroundColor: '#EFF6FF' },
-  tableColHead: { fontSize: 11, fontWeight: '700', color: '#6B7280', textTransform: 'uppercase' },
-  sizeTableRow: { flexDirection: 'row', paddingHorizontal: 12, paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#EEF2F7' },
-  tableCell: { fontSize: 13, color: '#374151' },
-
-  actionsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  actionBtn: { flexGrow: 1, flexBasis: '45%', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44, borderRadius: 999, backgroundColor: '#F1F5F9' },
-  actionBtnText: { fontSize: 12, fontWeight: '600', color: '#374151' },
-
-  emptyCard: { alignItems: 'center', paddingVertical: 48, gap: 8 },
-  emptyText: { fontSize: 13, color: '#9CA3AF' },
+  gap: { gap: GAP },
+  row: { flexDirection: 'row', gap: 8 },
+  skeleton: { height: 86, borderRadius: 18 },
+  searchBox: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 46, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: COLORS.border, backgroundColor: COLORS.surface },
+  searchInput: { flex: 1, paddingVertical: 8, fontSize: 14, color: COLORS.text },
+  primaryBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 46, paddingHorizontal: 18, borderRadius: 999, backgroundColor: COLORS.primary },
+  primaryText: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
+  chipsRow: { gap: 8 },
+  statusChip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 14, borderRadius: 14, borderWidth: 1.5, borderColor: COLORS.border, backgroundColor: COLORS.surface },
+  statusCount: { fontSize: 15, fontWeight: '800' },
+  chipText: { fontSize: 12, fontWeight: '700', color: COLORS.body },
+  categoryChip: { justifyContent: 'center', minHeight: 36, paddingHorizontal: 14, borderRadius: 999, backgroundColor: COLORS.chip },
+  categoryActive: { backgroundColor: COLORS.primary },
+  categoryActiveText: { color: '#FFFFFF' },
+  toolbar: { flexDirection: 'row', justifyContent: 'space-between' },
+  toolBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, paddingHorizontal: 4 },
+  toolText: { fontSize: 12, fontWeight: '600', color: COLORS.muted },
+  sectionHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 36 },
+  sectionTitle: { flexShrink: 1, fontSize: 15, fontWeight: '800', color: COLORS.text },
+  sectionCount: { fontSize: 11, fontWeight: '700', color: COLORS.primary, backgroundColor: COLORS.primarySoft, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, overflow: 'hidden' },
+  divider: { flex: 1, height: 1, backgroundColor: COLORS.border },
+  rotated: { transform: [{ rotate: '-90deg' }] },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
+  fullWidth: { width: '100%' },
+  stateBox: { alignItems: 'center', paddingVertical: 40, gap: 10 },
+  stateTitle: { fontSize: 14, fontWeight: '700', color: COLORS.body },
+  link: { fontSize: 13, fontWeight: '700', color: COLORS.primary },
 });

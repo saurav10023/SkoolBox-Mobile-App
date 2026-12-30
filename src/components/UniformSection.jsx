@@ -1,5 +1,5 @@
 // src/components/UniformSection.jsx  (port of Uniform.jsx)
-import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import React, { forwardRef, memo, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ShoppingBag } from 'lucide-react-native';
 import CategorySection from '@/components/CategorySection';
@@ -22,23 +22,36 @@ const UniformSection = forwardRef(function UniformSection(_, ref) {
     return { sets: setsList, individual: individualList, filtered: filteredList };
   }, [products, activeTab]);
 
-  const tabs = [
-    { key: 'all', label: 'All', count: products.length },
-    { key: 'sets', label: 'Sets', count: sets.length },
-    { key: 'individual', label: 'Individual', count: individual.length },
-  ];
+  const tabs = useMemo(
+    () => [
+      { key: 'all', label: 'All', count: products.length },
+      { key: 'sets', label: 'Sets', count: sets.length },
+      { key: 'individual', label: 'Individual', count: individual.length },
+    ],
+    [products.length, sets.length, individual.length],
+  );
   const activeIndex = Math.max(0, tabs.findIndex(t => t.key === activeTab));
 
   // sliding indicator
   const [trackW, setTrackW] = useState(0);
   const tabW = trackW > 0 ? (trackW - PAD * 2) / 3 : 0;
   const slide = useRef(new Animated.Value(0)).current;
+  const hasMeasuredRef = useRef(false);
+
   useEffect(() => {
+    if (tabW <= 0) return;
+    const target = activeIndex * tabW;
+    if (!hasMeasuredRef.current) {
+      hasMeasuredRef.current = true;
+      slide.setValue(target);
+      return;
+    }
     Animated.spring(slide, {
-      toValue: activeIndex * tabW,
+      toValue: target,
       useNativeDriver: true,
-      friction: 8,
-      tension: 80,
+      friction: 9,
+      tension: 110,
+      isInteraction: false,
     }).start();
   }, [activeIndex, tabW, slide]);
 
@@ -54,6 +67,7 @@ const UniformSection = forwardRef(function UniformSection(_, ref) {
       <View style={styles.track} onLayout={e => setTrackW(e.nativeEvent.layout.width)}>
         {tabW > 0 && (
           <Animated.View
+            pointerEvents="none"
             style={[styles.indicator, { width: tabW, transform: [{ translateX: slide }] }]}
           />
         )}
@@ -97,7 +111,7 @@ const UniformSection = forwardRef(function UniformSection(_, ref) {
   );
 });
 
-export default UniformSection;
+export default memo(UniformSection);
 
 const styles = StyleSheet.create({
   track: {
@@ -112,11 +126,12 @@ const styles = StyleSheet.create({
     top: PAD,
     bottom: PAD,
     left: PAD,
+    zIndex: 0,
     borderRadius: 999,
     backgroundColor: '#FFFFFF',
     elevation: 1,
   },
-  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 36, elevation: 2 },
+  tab: { flex: 1, zIndex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 36 },
   tabLabel: { fontSize: 12, fontWeight: '600', color: '#6B7280' },
   tabLabelActive: { color: '#2563EB', fontWeight: '700' },
 });

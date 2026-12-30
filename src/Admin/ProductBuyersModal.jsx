@@ -1,89 +1,88 @@
 // src/admin/ProductBuyersModal.jsx
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Image,
-  Modal,
+  FlatList,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  AlertCircle,
-  Mail,
-  Phone,
-  RefreshCw,
-  ShoppingBag,
-  X,
-} from 'lucide-react-native';
+import { AlertCircle, Mail, Phone, RefreshCw, Search, ShoppingBag } from 'lucide-react-native';
 import API, { getErrorMessage } from '@/api/axios';
 import Pulse from '@/components/Pulse';
+import AdminSheet from './AdminSheet';
+import { COLORS, formatAmount, isSale } from './productUtils';
 
-const ORDER_STATUS_STYLES = {
-  placed: { bg: '#EFF6FF', text: '#2563EB' },
-  processing: { bg: '#FEF3C7', text: '#B45309' },
-  shipped: { bg: '#F3E8FF', text: '#7E22CE' },
-  delivered: { bg: '#DCFCE7', text: '#15803D' },
-  cancelled: { bg: '#FEE2E2', text: '#B91C1C' },
-};
-
-const PAYMENT_STATUS_STYLES = {
-  pending: { bg: '#FEF3C7', text: '#B45309' },
-  paid: { bg: '#DCFCE7', text: '#15803D' },
-  failed: { bg: '#FEE2E2', text: '#B91C1C' },
-  refund_initiated: { bg: '#E0F2FE', text: '#0369A1' },
-  refund_completed: { bg: '#F1F5F9', text: '#475569' },
-};
-
-const FALLBACK_BADGE_STYLE = {
-  bg: '#F1F5F9',
-  text: '#475569',
-};
+const ORDER_COLORS = { placed: COLORS.primary, processing: COLORS.warn, shipped: '#7E22CE', delivered: COLORS.ok, cancelled: COLORS.danger };
+const PAYMENT_COLORS = { pending: COLORS.warn, paid: COLORS.ok, failed: COLORS.danger, refund_initiated: '#0369A1', refund_completed: COLORS.muted };
 
 const formatDate = value => {
-  if (!value) {
-    return '—';
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return '—';
-  }
-  return date.toLocaleDateString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return '—';
+  return date.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 };
 
-const formatAmount = value => {
-  const numeric = Number(value) || 0;
-  return `₹${numeric.toLocaleString('en-IN')}`;
-};
+const formatStatus = value =>
+  value ? String(value).replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : 'Unknown';
 
-const formatStatusLabel = value => {
-  if (!value) {
-    return 'Unknown';
-  }
-  return String(value)
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, char => char.toUpperCase());
-};
+const openLink = url => Linking.openURL(url).catch(() => {});
+
+function BuyerRow({ item }) {
+  const qty = Number(item.quantity) || 0;
+  const price = Number(item.price) || 0;
+  return (
+    <View style={styles.card}>
+      <View style={styles.top}>
+        <View style={styles.flex1}>
+          <Text style={styles.name} numberOfLines={1}>
+            {item.customerName || 'Customer'}
+            {item.createdByAdmin ? <Text style={styles.meta}>  · Added by admin</Text> : null}
+          </Text>
+          <Text style={styles.meta} numberOfLines={1}>
+            {item.orderNumber ? `#${item.orderNumber} · ` : ''}{formatDate(item.purchasedAt)}
+          </Text>
+        </View>
+        {!!item.phoneNumber && (
+          <Pressable onPress={() => openLink(`tel:${item.phoneNumber}`)} style={styles.contact} hitSlop={4} accessibilityLabel={`Call ${item.phoneNumber}`}>
+            <Phone size={15} color={COLORS.primary} />
+          </Pressable>
+        )}
+        {!!item.email && (
+          <Pressable onPress={() => openLink(`mailto:${item.email}`)} style={styles.contact} hitSlop={4} accessibilityLabel={`Email ${item.email}`}>
+            <Mail size={15} color={COLORS.primary} />
+          </Pressable>
+        )}
+      </View>
+      <View style={styles.bottom}>
+        <Text style={styles.spec}>
+          {item.size ? `Size ${item.size} · ` : ''}{qty} × {formatAmount(price)}
+        </Text>
+        <Text style={[styles.amount, !isSale(item) && styles.struck]}>{formatAmount(qty * price)}</Text>
+      </View>
+      <View style={styles.statuses}>
+        <Text style={[styles.status, { color: ORDER_COLORS[item.orderStatus] || COLORS.muted }]}>
+          Order: {formatStatus(item.orderStatus)}
+        </Text>
+        <Text style={[styles.status, { color: PAYMENT_COLORS[item.paymentStatus] || COLORS.muted }]}>
+          Payment: {formatStatus(item.paymentStatus)}
+        </Text>
+      </View>
+    </View>
+  );
+}
 
 export default function ProductBuyersModal({ product, onClose }) {
-  const insets = useSafeAreaInsets();
   const [buyers, setBuyers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [selectedSize, setSelectedSize] = useState('All');
+  const [size, setSize] = useState('All');
+  const [query, setQuery] = useState('');
+  const productId = product._id;
 
-  const productId = product?._id;
-
-  const fetchSelloutTrack = useCallback(async () => {
-    if (!productId) {
-      return;
-    }
+  const load = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -97,449 +96,145 @@ export default function ProductBuyersModal({ product, onClose }) {
   }, [productId]);
 
   useEffect(() => {
-    setSelectedSize('All');
-    setBuyers([]);
-    fetchSelloutTrack();
-  }, [fetchSelloutTrack]);
+    load();
+  }, [load]);
 
-  const distinctSizes = useMemo(() => {
-    const sizeSet = new Set();
-    buyers.forEach(item => {
-      if (item?.size) {
-        sizeSet.add(String(item.size));
-      }
-    });
-    return ['All', ...Array.from(sizeSet)];
-  }, [buyers]);
+  const sizes = useMemo(
+    () => ['All', ...new Set(buyers.filter(b => b.size).map(b => String(b.size)))],
+    [buyers],
+  );
+  const bySize = useMemo(
+    () => (size === 'All' ? buyers : buyers.filter(b => String(b.size) === size)),
+    [buyers, size],
+  );
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return bySize;
+    return bySize.filter(b =>
+      [b.customerName, b.phoneNumber, b.email, b.orderNumber].join(' ').toLowerCase().includes(q),
+    );
+  }, [bySize, query]);
 
-  const filteredBuyers = useMemo(() => {
-    if (selectedSize === 'All') {
-      return buyers;
-    }
-    return buyers.filter(item => String(item?.size || '') === selectedSize);
-  }, [buyers, selectedSize]);
+  // Totals follow the size filter (not the search) and count real sales only.
+  const sales = bySize.filter(isSale);
+  const units = sales.reduce((sum, b) => sum + (Number(b.quantity) || 0), 0);
+  const revenue = sales.reduce((sum, b) => sum + (Number(b.quantity) || 0) * (Number(b.price) || 0), 0);
+  const excluded = bySize.length - sales.length;
 
-  const stats = useMemo(() => {
-    let totalUnits = 0;
-    let totalRevenue = 0;
-    filteredBuyers.forEach(item => {
-      const qty = Number(item?.quantity) || 0;
-      const price = Number(item?.price) || 0;
-      totalUnits += qty;
-      totalRevenue += qty * price;
-    });
-    return {
-      totalUnits,
-      totalRevenue,
-      totalOrders: filteredBuyers.length,
-    };
-  }, [filteredBuyers]);
+  const header = (
+    <View style={styles.header}>
+      <View style={styles.stats}>
+        {[['Units sold', units], ['Revenue', formatAmount(revenue)], ['Purchases', sales.length]].map(([label, value]) => (
+          <View key={label} style={styles.stat}>
+            <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>{value}</Text>
+            <Text style={styles.meta}>{label}</Text>
+          </View>
+        ))}
+      </View>
+      {excluded > 0 && (
+        <Text style={styles.meta}>Totals leave out {excluded} cancelled, failed or refunded.</Text>
+      )}
+      <View style={styles.search}>
+        <Search size={16} color={COLORS.faint} />
+        <TextInput
+          value={query}
+          onChangeText={setQuery}
+          placeholder="Name, phone, email or order no."
+          placeholderTextColor={COLORS.faint}
+          autoCorrect={false}
+          autoCapitalize="none"
+          style={styles.searchInput}
+        />
+      </View>
+      {sizes.length > 2 && (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips} keyboardShouldPersistTaps="handled">
+          {sizes.map(value => (
+            <Pressable key={value} onPress={() => setSize(value)} style={[styles.chip, size === value && styles.chipActive]} accessibilityRole="button" accessibilityState={{ selected: size === value }}>
+              <Text style={[styles.chipText, size === value && styles.chipTextActive]}>
+                {value === 'All' ? 'All sizes' : value}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
+    </View>
+  );
 
-  if (!product) {
-    return null;
+  let empty;
+  if (loading) {
+    empty = [1, 2, 3].map(i => <Pulse key={i} style={styles.skeleton} />);
+  } else if (error) {
+    empty = (
+      <View style={styles.center}>
+        <AlertCircle size={28} color={COLORS.danger} />
+        <Text style={styles.name}>{error}</Text>
+        <Pressable onPress={load} style={styles.chip} accessibilityRole="button">
+          <Text style={styles.chipText}>Retry</Text>
+        </Pressable>
+      </View>
+    );
+  } else {
+    empty = (
+      <View style={styles.center}>
+        <ShoppingBag size={28} color={COLORS.faint} />
+        <Text style={styles.name}>{query ? 'No matching buyers' : 'No purchases recorded yet'}</Text>
+      </View>
+    );
   }
 
   return (
-    <Modal
-      visible={!!product}
-      transparent
-      animationType="slide"
-      statusBarTranslucent
-      onRequestClose={onClose}
+    <AdminSheet
+      title={product.name || 'Product buyers'}
+      subtitle="Buyers and sales history"
+      onClose={onClose}
+      scroll={false}
+      headerRight={
+        <Pressable onPress={load} disabled={loading} style={styles.contact} accessibilityRole="button" accessibilityLabel="Refresh buyers list">
+          <RefreshCw size={17} color={COLORS.primary} />
+        </Pressable>
+      }
     >
-      <View style={styles.backdrop}>
-        <Pressable style={styles.backdropDismiss} onPress={onClose} accessible={false} />
-        <View
-          style={[
-            styles.sheet,
-            { marginTop: insets.top + 16, paddingBottom: insets.bottom },
-          ]}
-        >
-          <View style={styles.handleBar} />
-
-          <View style={styles.header}>
-            <View style={styles.headerLeft}>
-              <View style={styles.headerImageBox}>
-                {product.images?.[0] ? (
-                  <Image source={{ uri: product.images[0] }} style={styles.headerImage} />
-                ) : (
-                  <ShoppingBag size={20} color="#2563EB" />
-                )}
-              </View>
-              <View style={styles.headerTextWrap}>
-                <Text style={styles.title} numberOfLines={2}>
-                  {product.name || 'Product buyers'}
-                </Text>
-                <Text style={styles.subtitle}>Buyers and sales history</Text>
-              </View>
-            </View>
-            <View style={styles.headerActions}>
-              <Pressable
-                onPress={fetchSelloutTrack}
-                disabled={loading}
-                style={styles.iconBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Refresh buyers list"
-              >
-                <RefreshCw size={18} color="#2563EB" />
-              </Pressable>
-              <Pressable
-                onPress={onClose}
-                style={styles.iconBtn}
-                accessibilityRole="button"
-                accessibilityLabel="Close buyers modal"
-              >
-                <X size={18} color="#374151" />
-              </Pressable>
-            </View>
-          </View>
-
-          <View style={styles.statsRow}>
-            <View style={styles.statCard}>
-              <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>{stats.totalUnits}</Text>
-              <Text style={styles.statLabel}>Units sold</Text>
-            </View>
-            <View style={styles.statCard}>
-              <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>{formatAmount(stats.totalRevenue)}</Text>
-              <Text style={styles.statLabel}>Revenue</Text>
-            </View>
-            <View style={styles.statCard}>
-              <Text style={styles.statValue} numberOfLines={1} adjustsFontSizeToFit>{stats.totalOrders}</Text>
-              <Text style={styles.statLabel}>Purchases</Text>
-            </View>
-          </View>
-
-          {distinctSizes.length > 2 && (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.sizeFiltersContent}
-              style={styles.sizeFiltersRow}
-            >
-              {distinctSizes.map(size => {
-                const active = selectedSize === size;
-                return (
-                  <Pressable
-                    key={size}
-                    onPress={() => setSelectedSize(size)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    style={[styles.sizeChip, active && styles.sizeChipActive]}
-                  >
-                    <Text
-                      style={[
-                        styles.sizeChipText,
-                        active && styles.sizeChipTextActive,
-                      ]}
-                    >
-                      {size === 'All' ? 'All sizes' : `Size ${size}`}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          )}
-
-          <ScrollView
-            style={styles.bodyScroll}
-            contentContainerStyle={styles.bodyContent}
-            showsVerticalScrollIndicator={false}
-          >
-            {loading ? (
-              <View style={styles.skeletonList}>
-                {[0, 1, 2].map(idx => (
-                  <View key={idx} style={styles.skeletonCard}>
-                    <Pulse style={styles.skeletonTitle} />
-                    <Pulse style={styles.skeletonLine} />
-                    <Pulse style={styles.skeletonLineShort} />
-                  </View>
-                ))}
-              </View>
-            ) : error ? (
-              <View style={styles.centerBox}>
-                <AlertCircle size={28} color="#DC2626" />
-                <Text style={styles.errorTitle}>Could not load buyers</Text>
-                <Text style={styles.centerSubtitle}>{error}</Text>
-                <Pressable
-                  onPress={fetchSelloutTrack}
-                  accessibilityRole="button"
-                  style={styles.retryBtn}
-                >
-                  <RefreshCw size={15} color="#FFFFFF" />
-                  <Text style={styles.retryBtnText}>Retry</Text>
-                </Pressable>
-              </View>
-            ) : filteredBuyers.length === 0 ? (
-              <View style={styles.centerBox}>
-                <ShoppingBag size={28} color="#9CA3AF" />
-                <Text style={styles.emptyTitle}>No purchases recorded yet</Text>
-                <Text style={styles.centerSubtitle}>
-                  {selectedSize === 'All'
-                    ? 'Orders containing this product will appear here.'
-                    : `No orders found for size ${selectedSize}.`}
-                </Text>
-              </View>
-            ) : (
-              filteredBuyers.map((item, idx) => {
-                const qty = Number(item.quantity) || 0;
-                const price = Number(item.price) || 0;
-                const subtotal = qty * price;
-                const orderBadge =
-                  ORDER_STATUS_STYLES[item.orderStatus] || FALLBACK_BADGE_STYLE;
-                const paymentBadge =
-                  PAYMENT_STATUS_STYLES[item.paymentStatus] || FALLBACK_BADGE_STYLE;
-
-                return (
-                  <View
-                    key={`${item.orderId || 'order'}-${item.size || 'na'}-${idx}`}
-                    style={styles.buyerCard}
-                  >
-                    <View style={styles.buyerTopRow}>
-                      <View style={styles.buyerIdentity}>
-                        <View style={styles.nameRow}>
-                          <Text style={styles.buyerName} numberOfLines={1}>
-                            {item.customerName || 'Customer'}
-                          </Text>
-                          {item.createdByAdmin ? (
-                            <View style={styles.adminTag}>
-                              <Text style={styles.adminTagText}>Admin</Text>
-                            </View>
-                          ) : null}
-                        </View>
-                        <Text style={styles.orderMeta}>
-                          {item.orderNumber ? `#${item.orderNumber} · ` : ''}
-                          {formatDate(item.purchasedAt)}
-                        </Text>
-                      </View>
-                      <Text style={styles.subtotalText}>
-                        {formatAmount(subtotal)}
-                      </Text>
-                    </View>
-
-                    {(item.phoneNumber || item.email) && (
-                      <View style={styles.contactRow}>
-                        {item.phoneNumber ? (
-                          <View style={styles.contactItem}>
-                            <Phone size={12} color="#64748B" />
-                            <Text style={styles.contactText}>
-                              {item.phoneNumber}
-                            </Text>
-                          </View>
-                        ) : null}
-                        {item.email ? (
-                          <View style={styles.contactItem}>
-                            <Mail size={12} color="#64748B" />
-                            <Text style={styles.contactText} numberOfLines={1}>
-                              {item.email}
-                            </Text>
-                          </View>
-                        ) : null}
-                      </View>
-                    )}
-
-                    <View style={styles.buyerFooterRow}>
-                      <View style={styles.itemSpecWrap}>
-                        {item.size ? (
-                          <View style={styles.specPill}>
-                            <Text style={styles.specPillText}>
-                              Size {item.size}
-                            </Text>
-                          </View>
-                        ) : null}
-                        <Text style={styles.qtyPriceText}>
-                          {qty} × {formatAmount(price)}
-                        </Text>
-                      </View>
-
-                      <View style={styles.statusBadgesRow}>
-                        <View
-                          style={[styles.statusBadge, { backgroundColor: orderBadge.bg }]}
-                        >
-                          <Text
-                            style={[
-                              styles.statusBadgeText,
-                              { color: orderBadge.text },
-                            ]}
-                          >
-                            {formatStatusLabel(item.orderStatus)}
-                          </Text>
-                        </View>
-                        <View
-                          style={[styles.statusBadge, { backgroundColor: paymentBadge.bg }]}
-                        >
-                          <Text
-                            style={[
-                              styles.statusBadgeText,
-                              { color: paymentBadge.text },
-                            ]}
-                          >
-                            {formatStatusLabel(item.paymentStatus)}
-                          </Text>
-                        </View>
-                      </View>
-                    </View>
-                  </View>
-                );
-              })
-            )}
-          </ScrollView>
-        </View>
-      </View>
-    </Modal>
+      <FlatList
+        style={styles.list}
+        data={loading || error ? [] : shown}
+        keyExtractor={(item, i) => `${item.orderId || 'order'}-${item.size || 'na'}-${i}`}
+        renderItem={({ item }) => <BuyerRow item={item} />}
+        ListHeaderComponent={header}
+        ListEmptyComponent={<View style={styles.gap}>{empty}</View>}
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      />
+    </AdminSheet>
   );
 }
 
 const styles = StyleSheet.create({
-  headerImageBox: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#F1F5F9',
-  },
-  headerImage: { width: '100%', height: '100%' },
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.45)',
-    justifyContent: 'flex-end',
-  },
-  backdropDismiss: {
-    flex: 1,
-  },
-  sheet: { backgroundColor: '#FFFFFF', borderTopLeftRadius: 28, borderTopRightRadius: 28, maxHeight: '88%' },
-  handleBar: {
-    alignSelf: 'center',
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: '#CBD5E1',
-    marginTop: 10,
-    marginBottom: 8,
-  },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingBottom: 12, borderBottomWidth: 1, borderBottomColor: '#EEF2F7' },
-  headerLeft: { flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, marginRight: 8 },
-  headerTextWrap: {
-    flex: 1,
-  },
-  title: { fontSize: 17, lineHeight: 22, fontWeight: '800', letterSpacing: -0.3, color: '#111827' },
-  subtitle: { fontSize: 12, color: '#6B7280', marginTop: 2 },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  iconBtn: { width: 40, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9' },
-  statsRow: { flexDirection: 'row', gap: 12, paddingHorizontal: 16, paddingTop: 16 },
-  statCard: { flex: 1, alignItems: 'center', paddingVertical: 14, paddingHorizontal: 8, borderRadius: 22, backgroundColor: '#EFF6FF' },
-  statValue: { fontSize: 17, fontWeight: '800', color: '#111827' },
-  statLabel: { fontSize: 11, fontWeight: '600', color: '#6B7280', marginTop: 2 },
-  sizeFiltersRow: { flexGrow: 0, flexShrink: 0, marginTop: 12 },
-  sizeFiltersContent: { paddingHorizontal: 16, gap: 8 },
-  sizeChip: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D1D5DB' },
-  sizeChipActive: {
-    backgroundColor: '#EFF6FF',
-    borderColor: '#2563EB',
-  },
-  sizeChipText: { fontSize: 12, fontWeight: '600', color: '#374151' },
-  sizeChipTextActive: {
-    color: '#2563EB',
-  },
-  bodyScroll: { flexGrow: 0, flexShrink: 1, marginTop: 12 },
-  bodyContent: { paddingHorizontal: 16, paddingBottom: 24, gap: 12 },
-  skeletonList: {
-    gap: 10,
-  },
-  skeletonCard: { backgroundColor: '#F8FAFC', borderRadius: 22, padding: 16, gap: 8 },
-  skeletonTitle: {
-    height: 16,
-    width: '55%',
-    borderRadius: 6,
-  },
-  skeletonLine: {
-    height: 12,
-    width: '80%',
-    borderRadius: 6,
-  },
-  skeletonLineShort: {
-    height: 12,
-    width: '40%',
-    borderRadius: 6,
-  },
-  centerBox: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 36,
-    paddingHorizontal: 16,
-    gap: 8,
-  },
-  errorTitle: { fontSize: 14, fontWeight: '700', color: '#B91C1C' },
-  emptyTitle: { fontSize: 14, fontWeight: '700', color: '#111827' },
-  centerSubtitle: {
-    fontSize: 13,
-    color: '#64748B',
-    textAlign: 'center',
-  },
-  retryBtn: { marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 20, borderRadius: 999, backgroundColor: '#2563EB' },
-  retryBtnText: {
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  buyerCard: { backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7', borderRadius: 22, padding: 14, gap: 10 },
-  buyerTopRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  buyerIdentity: {
-    flex: 1,
-  },
-  nameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  buyerName: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#0F172A',
-    flexShrink: 1,
-  },
-  adminTag: { backgroundColor: '#F1F5F9', borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
-  adminTagText: { fontSize: 11, fontWeight: '700', color: '#374151' },
-  orderMeta: {
-    fontSize: 12,
-    color: '#64748B',
-    marginTop: 2,
-  },
-  subtotalText: { fontSize: 17, fontWeight: '800', color: '#111827' },
-  contactRow: { gap: 6 },
-  contactItem: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  contactText: {
-    fontSize: 12,
-    color: '#475569',
-    flexShrink: 1,
-  },
-  buyerFooterRow: { gap: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#EEF2F7' },
-  itemSpecWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  specPill: { backgroundColor: '#F1F5F9', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999 },
-  specPillText: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: '#334155',
-  },
-  qtyPriceText: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#475569',
-  },
-  statusBadgesRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-  statusBadge: { borderRadius: 999, paddingHorizontal: 10, paddingVertical: 3 },
-  statusBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
+  flex1: { flex: 1 },
+  gap: { gap: 10 },
+  list: { flexGrow: 0 },
+  content: { padding: 16, gap: 10 },
+  header: { gap: 10 },
+  stats: { flexDirection: 'row', gap: 8 },
+  stat: { flex: 1, alignItems: 'center', paddingVertical: 10, paddingHorizontal: 6, borderRadius: 16, backgroundColor: COLORS.primarySoft },
+  statValue: { fontSize: 17, fontWeight: '800', color: COLORS.text },
+  search: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 14, borderRadius: 999, backgroundColor: COLORS.chip },
+  searchInput: { flex: 1, paddingVertical: 8, fontSize: 14, color: COLORS.text },
+  chips: { gap: 8 },
+  chip: { justifyContent: 'center', minHeight: 36, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: COLORS.border },
+  chipActive: { borderColor: COLORS.primary, backgroundColor: COLORS.primarySoft },
+  chipText: { fontSize: 12, fontWeight: '700', color: COLORS.body },
+  chipTextActive: { color: COLORS.primary },
+  card: { gap: 6, padding: 12, borderRadius: 18, borderWidth: 1, borderColor: COLORS.border },
+  top: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  name: { fontSize: 14, fontWeight: '700', color: COLORS.text, textAlign: 'auto' },
+  meta: { fontSize: 11, fontWeight: '500', color: COLORS.muted },
+  contact: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primarySoft },
+  bottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  spec: { flex: 1, fontSize: 12, fontWeight: '600', color: COLORS.body },
+  amount: { fontSize: 15, fontWeight: '800', color: COLORS.text },
+  struck: { textDecorationLine: 'line-through', color: COLORS.faint },
+  statuses: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  status: { fontSize: 11, fontWeight: '700' },
+  skeleton: { height: 92, borderRadius: 18 },
+  center: { alignItems: 'center', paddingVertical: 28, gap: 8 },
 });

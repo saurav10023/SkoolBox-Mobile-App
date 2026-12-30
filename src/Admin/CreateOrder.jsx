@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
+  AlertCircle,
   CheckCircle2,
   ChevronDown,
   FilePlus2,
@@ -30,6 +31,7 @@ import { queryClient } from '@/api/queryClient';
 import Pulse from '@/components/Pulse';
 import { ORDER_STATUSES } from './constants';
 import { CreateUserPromptModal } from './CreateOrderUserModals';
+import { CreatedOrderModal } from './ShareModals';
 
 const PAYMENT_OPTS = [
   { v: 'pending', l: 'Pending' },
@@ -38,6 +40,16 @@ const PAYMENT_OPTS = [
   { v: 'refund_initiated', l: 'Refund initiated' },
   { v: 'refund_completed', l: 'Refund completed' },
 ];
+
+const DEFAULT_LOCATION = 'Gumla';
+
+const EMPTY_CUSTOMER = {
+  customerName: '',
+  mobileNumber: '',
+  email: '',
+  deliveryAddress: DEFAULT_LOCATION,
+  city: DEFAULT_LOCATION,
+};
 
 export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }) {
   const insets = useSafeAreaInsets();
@@ -50,17 +62,15 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
   const [searchingUsers, setSearchingUsers] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [createUserModalOpen, setCreateUserModalOpen] = useState(false);
+  const [createdOrder, setCreatedOrder] = useState(null);
+  const [checkingMobile, setCheckingMobile] = useState(false);
+  const [mobileMatchChecked, setMobileMatchChecked] = useState(false);
+  const [blockedAccount, setBlockedAccount] = useState(null);
   const lookupReqIdRef = useRef(0);
+  const mobileLookupReqIdRef = useRef(0);
   const createdUserToastRef = useRef(false);
 
-  const [customer, setCustomer] = useState({
-    customerName: '',
-    mobileNumber: '',
-    email: '',
-    deliveryAddress: '',
-    city: '',
-    pincode: '',
-  });
+  const [customer, setCustomer] = useState(EMPTY_CUSTOMER);
 
   const [selectedProductId, setSelectedProductId] = useState('');
   const [selectedSize, setSelectedSize] = useState('');
@@ -72,6 +82,8 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
   const [paymentStatus, setPaymentStatus] = useState('pending');
   const [submitting, setSubmitting] = useState(false);
   const [productQuery, setProductQuery] = useState('');
+
+  const setField = (key, value) => setCustomer(prev => ({ ...prev, [key]: value }));
 
   const fetchProducts = useCallback(async () => {
     try {
@@ -122,39 +134,134 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
     return () => clearTimeout(timer);
   }, [customer.customerName, selectedUser]);
 
-  const applyLinkedUser = useCallback(user => {
+  const applyLinkedUser = useCallback((user, { preserveTyped = false } = {}) => {
     if (!user?._id) return;
     Keyboard.dismiss();
     setSelectedUser(user);
+    setBlockedAccount(null);
     setDropdownOpen(false);
     setSuggestions([]);
     const savedAddrs = Array.isArray(user.addresses) ? user.addresses : [];
     const defaultAddr =
       savedAddrs.find(a => a.isDefault) || savedAddrs[0] || null;
 
-    setCustomer(prev => ({
-      ...prev,
-      customerName: user.username || defaultAddr?.name || prev.customerName,
-      mobileNumber: user.mobileNumber || defaultAddr?.phone || prev.mobileNumber,
-      email: user.email || '',
-      deliveryAddress: defaultAddr?.fullAddress || prev.deliveryAddress,
-    }));
+    setCustomer(prev => {
+      // The prefilled default is not "typed", so a saved address can replace it
+      const typedAddress = prev.deliveryAddress.trim();
+      const keepAddress =
+        preserveTyped && typedAddress && typedAddress !== DEFAULT_LOCATION;
+
+      return {
+        ...prev,
+        customerName: preserveTyped && prev.customerName.trim()
+          ? prev.customerName
+          : user.username || defaultAddr?.name || prev.customerName,
+        mobileNumber: preserveTyped && prev.mobileNumber.trim()
+          ? prev.mobileNumber
+          : user.mobileNumber || defaultAddr?.phone || prev.mobileNumber,
+        email: preserveTyped && prev.email.trim() ? prev.email : user.email || '',
+        deliveryAddress: keepAddress
+          ? prev.deliveryAddress
+          : defaultAddr?.fullAddress || prev.deliveryAddress,
+      };
+    });
   }, []);
 
+  const findExactUserMatch = useCallback(async ({ mobile, email }) => {
+    const cleanMobile = String(mobile || '').replace(/\D/g, '');
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const queries = [];
+    if (cleanMobile.length === 10) queries.push({ query: cleanMobile, type: 'mobile' });
+    if (cleanEmail) queries.push({ query: cleanEmail, type: 'email' });
+
+    for (const q of queries) {
+      try {
+        const res = await API.get('/api/v1/admin/usersearch', {
+          params: { query: q.query, limit: 8 },
+        });
+        const users = res.data?.data?.users || [];
+        const match = users.find(u =>
+          q.type === 'mobile'
+            ? u.mobileNumber === cleanMobile
+            : (u.email || '').trim().toLowerCase() === cleanEmail,
+        );
+        if (match) return match;
+      } catch {
+        // Ignore lookup error and try next
+      }
+    }
+    return null;
+  }, []);
+
+  // Automatically detect and link an existing user when a 10-digit mobile number is entered
+  useEffect(() => {
+    const digits = customer.mobileNumber.replace(/\D/g, '');
+    if (selectedUser || digits.length !== 10) {
+      mobileLookupReqIdRef.current += 1;
+      setCheckingMobile(false);
+      setMobileMatchChecked(false);
+      if (digits.length < 10) setBlockedAccount(null);
+      return undefined;
+    }
+
+    const reqId = ++mobileLookupReqIdRef.current;
+    setCheckingMobile(true);
+    setMobileMatchChecked(false);
+    setBlockedAccount(null);
+
+    const timer = setTimeout(async () => {
+      const match = await findExactUserMatch({ mobile: digits });
+      if (reqId !== mobileLookupReqIdRef.current) return;
+      setCheckingMobile(false);
+      setMobileMatchChecked(true);
+      if (match) {
+        if (match.isBlocked) {
+          setBlockedAccount(match);
+        } else {
+          applyLinkedUser(match, { preserveTyped: true });
+        }
+      }
+    }, 220);
+
+    return () => clearTimeout(timer);
+  }, [customer.mobileNumber, selectedUser, findExactUserMatch, applyLinkedUser]);
+
   const handleCustomerNameChange = value => {
-    setCustomer(prev => ({ ...prev, customerName: value }));
-    if (!selectedUser) {
+    setField('customerName', value);
+    if (selectedUser && !value.trim()) {
+      setSelectedUser(null);
+    }
+    if (!selectedUser || !value.trim()) {
       setDropdownOpen(Boolean(value.trim()));
+    }
+  };
+
+  const handleMobileNumberChange = raw => {
+    const digits = raw.replace(/\D/g, '');
+    setField('mobileNumber', digits);
+    if (selectedUser && digits.length === 10) {
+      const knownPhones = [
+        selectedUser.mobileNumber,
+        ...(Array.isArray(selectedUser.addresses)
+          ? selectedUser.addresses.map(a => a.phone)
+          : []),
+      ].filter(Boolean);
+      if (!knownPhones.includes(digits)) {
+        setSelectedUser(null);
+      }
     }
   };
 
   const handleUnlinkUser = () => {
     setSelectedUser(null);
+    setBlockedAccount(null);
+    setMobileMatchChecked(false);
     setCustomer(prev => ({
       ...prev,
       mobileNumber: '',
       email: '',
-      deliveryAddress: '',
+      deliveryAddress: DEFAULT_LOCATION,
+      city: DEFAULT_LOCATION,
     }));
     setDropdownOpen(Boolean(customer.customerName.trim()));
   };
@@ -243,18 +350,18 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
     `${p.name} ${p.category}`.toLowerCase().includes(productQuery.trim().toLowerCase()),
   );
 
+  const closeProductPicker = () => {
+    setProductPickerOpen(false);
+    setProductQuery('');
+  };
+
   const resetForm = () => {
     setSelectedUser(null);
+    setBlockedAccount(null);
+    setMobileMatchChecked(false);
     setSuggestions([]);
     setDropdownOpen(false);
-    setCustomer({
-      customerName: '',
-      mobileNumber: '',
-      email: '',
-      deliveryAddress: '',
-      city: '',
-      pincode: '',
-    });
+    setCustomer(EMPTY_CUSTOMER);
     setOrderItems([]);
     setOrderStatus('placed');
     setPaymentMethod('cod');
@@ -266,10 +373,10 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
 
   const handleSubmit = async () => {
     if (
-      !customer.customerName ||
+      !customer.customerName.trim() ||
       !customer.mobileNumber ||
-      !customer.deliveryAddress ||
-      !customer.city
+      !customer.deliveryAddress.trim() ||
+      !customer.city.trim()
     ) {
       showToast('Name, mobile number, address and city are required', 'error');
       return;
@@ -283,16 +390,27 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
       return;
     }
 
+    Keyboard.dismiss();
     setSubmitting(true);
     try {
-      await API.post('/api/v1/orders/admin/create', {
-        userId: selectedUser?._id || undefined,
-        customerName: customer.customerName,
+      let resolvedUser = selectedUser;
+      if (!resolvedUser) {
+        const match = await findExactUserMatch({
+          mobile: customer.mobileNumber,
+          email: customer.email,
+        });
+        if (match && !match.isBlocked) {
+          resolvedUser = match;
+        }
+      }
+
+      const res = await API.post('/api/v1/orders/admin/create', {
+        userId: resolvedUser?._id || undefined,
+        customerName: customer.customerName.trim(),
         mobileNumber: customer.mobileNumber,
-        email: customer.email,
-        deliveryAddress: customer.deliveryAddress,
-        city: customer.city,
-        pincode: customer.pincode,
+        email: customer.email.trim(),
+        deliveryAddress: customer.deliveryAddress.trim(),
+        city: customer.city.trim(),
         orderItems: orderItems.map(i => ({
           product: i.productId,
           size: i.size,
@@ -304,11 +422,34 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
         paymentMethod,
         paymentStatus,
       });
-      showToast('Order created successfully', 'success');
+      const serverOrder = res.data?.data || {};
+      const orderSnapshot = {
+        ...serverOrder,
+        _id: serverOrder._id,
+        orderNumber: serverOrder.orderNumber,
+        createdAt: serverOrder.createdAt || new Date().toISOString(),
+        linkedUsername: resolvedUser?.username || serverOrder.user?.username || null,
+        customerName: customer.customerName.trim(),
+        phoneNumber: customer.mobileNumber,
+        deliveryAddress: customer.deliveryAddress.trim(),
+        city: customer.city.trim(),
+        totalAmount,
+        orderStatus,
+        paymentMethod,
+        paymentStatus,
+        orderItems: orderItems.map(it => ({
+          product: { name: it.name },
+          name: it.name,
+          size: it.size,
+          quantity: it.quantity,
+          price: it.price,
+        })),
+      };
       queryClient.invalidateQueries({ queryKey: ['products'] });
       fetchProducts();
       resetForm();
       onOrderCreated?.();
+      setCreatedOrder(orderSnapshot);
     } catch (err) {
       showToast(getErrorMessage(err, 'Failed to create order'), 'error');
     } finally {
@@ -331,23 +472,43 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
     ? selectedUser.addresses
     : [];
 
+  const renderStepHeader = (number, title) => (
+    <View style={styles.stepHeader}>
+      <View style={styles.stepNumber}>
+        <Text style={styles.stepNumberText}>{number}</Text>
+      </View>
+      <Text style={styles.cardTitle}>{title}</Text>
+    </View>
+  );
+
+  const renderPills = (options, selected, onSelect) => (
+    <View style={styles.pillsRow}>
+      {options.map(({ v, l }) => {
+        const active = selected === v;
+        return (
+          <Pressable
+            key={v}
+            onPress={() => onSelect(v)}
+            style={[styles.pillOpt, active && styles.pillOptActive]}
+          >
+            <Text style={[styles.pillOptText, active && styles.pillOptTextActive]}>
+              {active ? '✓ ' : ''}
+              {l}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+
   return (
     <View style={styles.sectionGap}>
       {/* Step 1: Customer details with live lookup */}
       <View style={styles.card}>
         <View style={styles.stepHeaderRow}>
-          <View style={styles.stepHeader}>
-            <View style={styles.stepNumber}>
-              <Text style={styles.stepNumberText}>1</Text>
-            </View>
-            <Text style={styles.cardTitle}>Customer details</Text>
-          </View>
-
+          {renderStepHeader(1, 'Customer')}
           {!selectedUser && (
-            <Pressable
-              onPress={openCreateUserModal}
-              style={styles.newUserChip}
-            >
+            <Pressable onPress={openCreateUserModal} style={styles.newUserChip}>
               <UserPlus size={13} color="#2563EB" />
               <Text style={styles.newUserChipText}>New user</Text>
             </Pressable>
@@ -371,10 +532,7 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
         )}
 
         <View style={styles.formGap}>
-          <Text style={styles.label}>
-            Customer name *{' '}
-            <Text style={styles.optional}>(type to search existing user)</Text>
-          </Text>
+          <Text style={styles.label}>Name *</Text>
           <View style={styles.lookupInputWrap}>
             <Search size={15} color="#9CA3AF" />
             <TextInput
@@ -385,7 +543,7 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
                 }
               }}
               onChangeText={handleCustomerNameChange}
-              placeholder="Start typing name or mobile..."
+              placeholder="Search name or mobile..."
               placeholderTextColor="#9CA3AF"
               style={styles.lookupInput}
             />
@@ -460,10 +618,7 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
                   <Text style={styles.noMatchText}>
                     No user found for &ldquo;{trimmedName}&rdquo;
                   </Text>
-                  <Pressable
-                    onPress={openCreateUserModal}
-                    style={styles.createInlineBtn}
-                  >
+                  <Pressable onPress={openCreateUserModal} style={styles.createInlineBtn}>
                     <UserPlus size={13} color="#FFFFFF" />
                     <Text style={styles.createInlineBtnText}>Create User</Text>
                   </Pressable>
@@ -474,7 +629,7 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
 
           {savedAddresses.length > 0 && (
             <View style={styles.savedAddrWrap}>
-              <Text style={styles.savedAddrLabel}>Saved addresses</Text>
+              <Text style={styles.label}>Saved addresses</Text>
               <View style={styles.pillsRow}>
                 {savedAddresses.map(addr => {
                   const active = customer.deliveryAddress === addr.fullAddress;
@@ -504,32 +659,78 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
             </View>
           )}
 
-          <Text style={styles.label}>Mobile number *</Text>
-          <TextInput
-            value={customer.mobileNumber}
-            keyboardType="phone-pad"
-            maxLength={10}
-            autoComplete="off"
-            importantForAutofill="no"
-            textContentType="none"
-            onChangeText={t =>
-              setCustomer(prev => ({ ...prev, mobileNumber: t.replace(/\D/g, '') }))
-            }
-            style={[
-              styles.input,
-              customer.mobileNumber && !isMobileValid && styles.inputError,
-            ]}
-          />
-          {!!customer.mobileNumber && (
-            <Text
-              style={[
-                styles.hint,
-                isMobileValid ? styles.hintValid : styles.hintMuted,
-              ]}
-            >
-              {customer.mobileNumber.length}/10 {isMobileValid ? '✓' : ''}
-            </Text>
+          <View style={styles.fieldRow}>
+            <View style={styles.mobileCol}>
+              <View style={styles.labelRow}>
+                <Text style={styles.label}>Mobile *</Text>
+                {!!customer.mobileNumber && (
+                  <Text
+                    style={[styles.hint, isMobileValid ? styles.hintValid : styles.hintMuted]}
+                  >
+                    {checkingMobile
+                      ? 'Checking...'
+                      : `${customer.mobileNumber.length}/10${isMobileValid ? ' ✓' : ''}`}
+                  </Text>
+                )}
+              </View>
+              <TextInput
+                value={customer.mobileNumber}
+                keyboardType="phone-pad"
+                maxLength={10}
+                autoComplete="off"
+                importantForAutofill="no"
+                textContentType="none"
+                placeholder="10-digit number"
+                placeholderTextColor="#9CA3AF"
+                onChangeText={handleMobileNumberChange}
+                style={[
+                  styles.input,
+                  customer.mobileNumber && !isMobileValid && styles.inputError,
+                ]}
+              />
+            </View>
+            <View style={styles.flex1}>
+              <View style={styles.labelRow}>
+                <Text style={styles.label}>City *</Text>
+              </View>
+              <TextInput
+                value={customer.city}
+                onChangeText={v => setField('city', v)}
+                selectTextOnFocus={customer.city === DEFAULT_LOCATION}
+                style={styles.input}
+              />
+            </View>
+          </View>
+
+          {!selectedUser && blockedAccount && (
+            <View style={styles.unlinkedWarnBox}>
+              <AlertCircle size={14} color="#B91C1C" />
+              <Text style={styles.unlinkedWarnText}>
+                Account @{blockedAccount.username} for this number is blocked.
+              </Text>
+            </View>
           )}
+          {!selectedUser && isMobileValid && mobileMatchChecked && !blockedAccount && (
+            <View style={styles.unlinkedInfoBox}>
+              <Text style={styles.unlinkedInfoText}>
+                No account linked — order won&apos;t show in a user&apos;s profile.
+              </Text>
+              <Pressable onPress={openCreateUserModal} style={styles.inlineLinkBtn}>
+                <UserPlus size={12} color="#2563EB" />
+                <Text style={styles.inlineLinkBtnText}>Create User</Text>
+              </Pressable>
+            </View>
+          )}
+
+          <Text style={styles.label}>Delivery address *</Text>
+          <TextInput
+            multiline
+            textAlignVertical="top"
+            value={customer.deliveryAddress}
+            onChangeText={v => setField('deliveryAddress', v)}
+            selectTextOnFocus={customer.deliveryAddress === DEFAULT_LOCATION}
+            style={[styles.input, styles.textArea]}
+          />
 
           <Text style={styles.label}>
             Email <Text style={styles.optional}>(optional)</Text>
@@ -540,40 +741,10 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
             autoComplete="off"
             importantForAutofill="no"
             textContentType="none"
+            placeholder="customer@example.com"
+            placeholderTextColor="#9CA3AF"
             value={customer.email}
-            onChangeText={email => setCustomer(prev => ({ ...prev, email }))}
-            style={styles.input}
-          />
-
-          <Text style={styles.label}>City *</Text>
-          <TextInput
-            value={customer.city}
-            onChangeText={city => setCustomer(prev => ({ ...prev, city }))}
-            style={styles.input}
-          />
-
-          <Text style={styles.label}>Delivery address *</Text>
-          <TextInput
-            multiline
-            numberOfLines={2}
-            textAlignVertical="top"
-            value={customer.deliveryAddress}
-            onChangeText={deliveryAddress =>
-              setCustomer(prev => ({ ...prev, deliveryAddress }))
-            }
-            style={[styles.input, styles.textArea]}
-          />
-
-          <Text style={styles.label}>
-            Pincode <Text style={styles.optional}>(optional)</Text>
-          </Text>
-          <TextInput
-            keyboardType="number-pad"
-            maxLength={6}
-            value={customer.pincode}
-            onChangeText={t =>
-              setCustomer(prev => ({ ...prev, pincode: t.replace(/\D/g, '') }))
-            }
+            onChangeText={v => setField('email', v)}
             style={styles.input}
           />
         </View>
@@ -581,22 +752,14 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
 
       {/* Step 2: Add products */}
       <View style={styles.card}>
-        <View style={styles.stepHeader}>
-          <View style={styles.stepNumber}>
-            <Text style={styles.stepNumberText}>2</Text>
-          </View>
-          <Text style={styles.cardTitle}>Add products</Text>
-        </View>
+        {renderStepHeader(2, 'Add products')}
 
         {products.length === 0 ? (
           <Text style={styles.emptyHint}>No products available. Add products first.</Text>
         ) : (
           <View style={styles.formGap}>
             <Text style={styles.label}>Product</Text>
-            <Pressable
-              onPress={() => setProductPickerOpen(true)}
-              style={styles.selectBtn}
-            >
+            <Pressable onPress={() => setProductPickerOpen(true)} style={styles.selectBtn}>
               <Text
                 style={[styles.selectText, !selectedProduct && styles.selectPlaceholderText]}
                 numberOfLines={1}
@@ -608,29 +771,15 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
               <ChevronDown size={16} color="#6B7280" />
             </Pressable>
 
-            <Text style={styles.label}>Size</Text>
-            {!selectedProduct ? (
-              <View style={styles.sizePlaceholder}>
-                <Text style={styles.sizePlaceholderText}>Select a product first</Text>
-              </View>
-            ) : (
-              <View style={styles.pillsRow}>
-                {availableSizes.map(s => {
-                  const active = selectedSize === s.size;
-                  return (
-                    <Pressable
-                      key={s.size}
-                      onPress={() => setSelectedSize(s.size)}
-                      style={[styles.pillOpt, active && styles.pillOptActive]}
-                    >
-                      <Text style={[styles.pillOptText, active && styles.pillOptTextActive]}>
-                        {active ? '✓ ' : ''}
-                        {s.size} · ₹{s.price}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+            {selectedProduct && (
+              <>
+                <Text style={styles.label}>Size</Text>
+                {renderPills(
+                  availableSizes.map(s => ({ v: s.size, l: `${s.size} · ₹${s.price}` })),
+                  selectedSize,
+                  setSelectedSize,
+                )}
+              </>
             )}
 
             <Text style={styles.label}>Quantity</Text>
@@ -734,76 +883,28 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
 
       {/* Step 3: Order settings */}
       <View style={styles.card}>
-        <View style={styles.stepHeader}>
-          <View style={styles.stepNumber}>
-            <Text style={styles.stepNumberText}>3</Text>
-          </View>
-          <Text style={styles.cardTitle}>Order settings</Text>
-        </View>
+        {renderStepHeader(3, 'Order settings')}
 
         <View style={styles.formGap}>
           <Text style={styles.label}>Order status</Text>
-          <View style={styles.pillsRow}>
-            {ORDER_STATUSES.map(s => {
-              const active = orderStatus === s;
-              return (
-                <Pressable
-                  key={s}
-                  onPress={() => setOrderStatus(s)}
-                  style={[styles.pillOpt, active && styles.pillOptActive]}
-                >
-                  <Text
-                    style={[
-                      styles.pillOptText,
-                      styles.capitalizeText,
-                      active && styles.pillOptTextActive,
-                    ]}
-                  >
-                    {active ? '✓ ' : ''}
-                    {s}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          {renderPills(
+            ORDER_STATUSES.map(s => ({ v: s, l: s.charAt(0).toUpperCase() + s.slice(1) })),
+            orderStatus,
+            setOrderStatus,
+          )}
 
           <Text style={styles.label}>Payment status</Text>
-          <View style={styles.pillsRow}>
-            {PAYMENT_OPTS.map(opt => {
-              const active = paymentStatus === opt.v;
-              return (
-                <Pressable
-                  key={opt.v}
-                  onPress={() => setPaymentStatus(opt.v)}
-                  style={[styles.pillOpt, active && styles.pillOptActive]}
-                >
-                  <Text style={[styles.pillOptText, active && styles.pillOptTextActive]}>
-                    {active ? '✓ ' : ''}
-                    {opt.l}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          {renderPills(PAYMENT_OPTS, paymentStatus, setPaymentStatus)}
 
           <Text style={styles.label}>Payment method</Text>
-          <View style={styles.pillsRow}>
-            {['cod', 'online'].map(m => {
-              const active = paymentMethod === m;
-              return (
-                <Pressable
-                  key={m}
-                  onPress={() => setPaymentMethod(m)}
-                  style={[styles.pillOpt, active && styles.pillOptActive]}
-                >
-                  <Text style={[styles.pillOptText, active && styles.pillOptTextActive]}>
-                    {active ? '✓ ' : ''}
-                    {m === 'cod' ? 'Cash on delivery' : 'Online payment'}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          {renderPills(
+            [
+              { v: 'cod', l: 'Cash on delivery' },
+              { v: 'online', l: 'Online payment' },
+            ],
+            paymentMethod,
+            setPaymentMethod,
+          )}
 
           <View style={styles.totalBox}>
             <Text style={styles.totalLabel}>Total amount</Text>
@@ -813,7 +914,11 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
           <Pressable
             onPress={handleSubmit}
             disabled={submitting}
-            style={[styles.submitBtn, submitting && styles.disabled]}
+            style={({ pressed }) => [
+              styles.submitBtn,
+              pressed && styles.pressed,
+              submitting && styles.disabled,
+            ]}
           >
             {submitting ? (
               <ActivityIndicator size="small" color="#fff" />
@@ -834,29 +939,28 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
         onUserCreated={handleNewUserCreated}
       />
 
+      <CreatedOrderModal
+        visible={!!createdOrder}
+        order={createdOrder}
+        onClose={() => {
+          setCreatedOrder(null);
+          showToast('Order created successfully', 'success');
+        }}
+      />
+
       {/* Product Picker Modal */}
       <Modal
         visible={productPickerOpen}
         transparent
         animationType="slide"
         statusBarTranslucent
-        onRequestClose={() => {
-          setProductPickerOpen(false);
-          setProductQuery('');
-        }}
+        onRequestClose={closeProductPicker}
       >
         <View style={styles.modalBackdrop}>
           <View style={[styles.modalSheet, { marginTop: insets.top + 16 }]}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Select product</Text>
-              <Pressable
-                onPress={() => {
-                  setProductPickerOpen(false);
-                  setProductQuery('');
-                }}
-                hitSlop={14}
-                accessibilityLabel="Close"
-              >
+              <Pressable onPress={closeProductPicker} hitSlop={14} accessibilityLabel="Close">
                 <X size={18} color="#6B7280" />
               </Pressable>
             </View>
@@ -886,8 +990,7 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
                   onPress={() => {
                     setSelectedProductId(p._id);
                     setSelectedSize('');
-                    setProductPickerOpen(false);
-                    setProductQuery('');
+                    closeProductPicker();
                   }}
                   style={[
                     styles.pickerRow,
@@ -917,280 +1020,113 @@ export default function CreateOrder({ showToast, onOrderCreated, onStatsChange }
 }
 
 const styles = StyleSheet.create({
-  pressed: { opacity: 0.8, transform: [{ scale: 0.97 }] },
-  skeletonCard: { height: 90, borderRadius: 22 },
-  stepHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  stepNumber: { width: 32, height: 32, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: '#EFF6FF' },
-  stepNumberText: { fontSize: 14, fontWeight: '800', color: '#2563EB' },
-  stepper: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  stepperInput: { width: 48, textAlign: 'center', fontSize: 17, fontWeight: '800', color: '#111827', paddingVertical: 4 },
-  itemTop: { flexDirection: 'row', gap: 12 },
-  itemBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  stockWarning: { fontSize: 12, fontWeight: '700', color: '#B91C1C', marginTop: 2 },
-  pickerSearch: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 14, marginTop: 12, paddingHorizontal: 16, minHeight: 48, borderRadius: 999, backgroundColor: '#F1F5F9' },
-  pickerSearchInput: { flex: 1, fontSize: 14, color: '#1F2937', paddingVertical: 0 },
   flex1: { flex: 1 },
-  sectionGap: { gap: 14 },
+  sectionGap: { gap: 12 },
   disabled: { opacity: 0.6 },
+  pressed: { opacity: 0.8, transform: [{ scale: 0.98 }] },
+  skeletonCard: { height: 90, borderRadius: 20 },
 
-  card: { padding: 16, borderRadius: 22, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7', gap: 14 },
-  stepHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  cardTitle: { fontSize: 17, fontWeight: '800', letterSpacing: -0.3, color: '#111827' },
+  card: { padding: 14, borderRadius: 20, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7', gap: 10 },
+  stepHeaderRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
+  stepHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stepNumber: { width: 26, height: 26, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: '#EFF6FF' },
+  stepNumberText: { fontSize: 12, fontWeight: '800', color: '#2563EB' },
+  cardTitle: { fontSize: 16, fontWeight: '800', letterSpacing: -0.3, color: '#111827' },
 
-  newUserChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 999,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-  },
-  newUserChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#2563EB',
-  },
-  linkedPillRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 12,
-    backgroundColor: '#DCFCE7',
-    borderWidth: 1,
-    borderColor: '#BBF7D0',
-  },
-  linkedPillText: {
-    flex: 1,
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#166534',
-  },
-  lookupInputWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    minHeight: 48,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 14,
-    paddingHorizontal: 12,
-  },
-  lookupInput: {
-    flex: 1,
-    fontSize: 14,
-    color: '#1F2937',
-    paddingVertical: 8,
-  },
-  suggestionsBox: {
-    borderRadius: 16,
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    overflow: 'hidden',
-  },
-  suggestLoading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    padding: 12,
-  },
-  suggestMutedText: {
-    fontSize: 12,
-    color: '#6B7280',
-  },
-  suggestRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  suggestRowBorder: {
-    borderTopWidth: 1,
-    borderTopColor: '#F1F5F9',
-  },
-  suggestAvatar: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#DBEAFE',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  suggestAvatarText: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#1D4ED8',
-  },
-  suggestNameLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  suggestUsername: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#111827',
-    flexShrink: 1,
-  },
-  blockedTag: {
-    backgroundColor: '#FEE2E2',
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 999,
-  },
-  blockedTagText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: '#B91C1C',
-  },
-  suggestEmail: {
-    fontSize: 11,
-    color: '#9CA3AF',
-    marginTop: 1,
-  },
-  phoneChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: '#EFF6FF',
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 999,
-  },
-  phoneChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#2563EB',
-  },
-  suggestFooterAction: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    backgroundColor: '#F8FAFC',
-  },
-  suggestFooterText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#2563EB',
-  },
-  noMatchBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    padding: 12,
-    flexWrap: 'wrap',
-  },
-  noMatchText: {
-    fontSize: 12,
-    color: '#6B7280',
-    flexShrink: 1,
-  },
-  createInlineBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#2563EB',
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-  },
-  createInlineBtnText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  savedAddrWrap: {
-    gap: 6,
-    marginTop: 2,
-  },
-  savedAddrLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#475569',
-  },
+  newUserChip: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 999, backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE' },
+  newUserChipText: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
+  linkedPillRow: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 12, backgroundColor: '#DCFCE7', borderWidth: 1, borderColor: '#BBF7D0' },
+  linkedPillText: { flex: 1, fontSize: 12, fontWeight: '700', color: '#166534' },
 
-  formGap: { gap: 8 },
-  label: { fontSize: 12, fontWeight: '600', color: '#374151', marginTop: 4 },
+  formGap: { gap: 6 },
+  fieldRow: { flexDirection: 'row', gap: 8 },
+  mobileCol: { flex: 1.4 },
+  labelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 },
+  label: { fontSize: 12, fontWeight: '600', color: '#374151', marginTop: 2 },
   optional: { fontWeight: '400', color: '#9CA3AF' },
-  input: { minHeight: 48, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, fontSize: 14, color: '#1F2937' },
+  input: { minHeight: 44, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8, fontSize: 14, color: '#1F2937' },
   inputError: { borderColor: '#FCA5A5' },
-  textArea: { minHeight: 64 },
-  hint: { fontSize: 12, marginLeft: 2 },
+  textArea: { minHeight: 46 },
+  hint: { fontSize: 11 },
   hintValid: { color: '#15803D' },
   hintMuted: { color: '#6B7280' },
+
+  lookupInputWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, paddingHorizontal: 12 },
+  lookupInput: { flex: 1, fontSize: 14, color: '#1F2937', paddingVertical: 8 },
+  suggestionsBox: { borderRadius: 14, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#BFDBFE', overflow: 'hidden' },
+  suggestLoading: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12 },
+  suggestMutedText: { fontSize: 12, color: '#6B7280' },
+  suggestRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 10 },
+  suggestRowBorder: { borderTopWidth: 1, borderTopColor: '#F1F5F9' },
+  suggestAvatar: { width: 34, height: 34, borderRadius: 17, backgroundColor: '#DBEAFE', alignItems: 'center', justifyContent: 'center' },
+  suggestAvatarText: { fontSize: 11, fontWeight: '800', color: '#1D4ED8' },
+  suggestNameLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  suggestUsername: { fontSize: 13, fontWeight: '700', color: '#111827', flexShrink: 1 },
+  blockedTag: { backgroundColor: '#FEE2E2', paddingHorizontal: 6, paddingVertical: 1, borderRadius: 999 },
+  blockedTagText: { fontSize: 10, fontWeight: '700', color: '#B91C1C' },
+  suggestEmail: { fontSize: 11, color: '#9CA3AF', marginTop: 1 },
+  phoneChip: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: '#EFF6FF', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 },
+  phoneChipText: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
+  suggestFooterAction: { flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, paddingVertical: 10, backgroundColor: '#F8FAFC' },
+  suggestFooterText: { fontSize: 12, fontWeight: '700', color: '#2563EB' },
+  noMatchBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: 12, flexWrap: 'wrap' },
+  noMatchText: { fontSize: 12, color: '#6B7280', flexShrink: 1 },
+  createInlineBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: '#2563EB', paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 },
+  createInlineBtnText: { fontSize: 12, fontWeight: '700', color: '#FFFFFF' },
+  savedAddrWrap: { gap: 6 },
+
+  unlinkedWarnBox: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 8, borderRadius: 12, backgroundColor: '#FEF2F2', borderWidth: 1, borderColor: '#FECACA' },
+  unlinkedWarnText: { flex: 1, fontSize: 12, fontWeight: '600', color: '#B91C1C' },
+  unlinkedInfoBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', paddingHorizontal: 10, paddingVertical: 8, borderRadius: 12, backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A' },
+  unlinkedInfoText: { flex: 1, fontSize: 12, color: '#92400E' },
+  inlineLinkBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE' },
+  inlineLinkBtnText: { fontSize: 11, fontWeight: '700', color: '#2563EB' },
   emptyHint: { fontSize: 12, color: '#9CA3AF' },
 
-  selectBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 48, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 14, paddingHorizontal: 14 },
+  selectBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, minHeight: 44, backgroundColor: '#F8FAFC', borderWidth: 1, borderColor: '#E2E8F0', borderRadius: 12, paddingHorizontal: 12 },
   selectText: { flex: 1, fontSize: 14, color: '#1F2937' },
   selectPlaceholderText: { color: '#9CA3AF' },
 
-  sizePlaceholder: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#EEF2F7',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-  },
-  sizePlaceholderText: { fontSize: 13, color: '#9CA3AF' },
-
-  pillsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 2 },
-  pillOpt: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 14, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D1D5DB' },
+  pillsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  pillOpt: { minHeight: 36, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#D1D5DB' },
   pillOptActive: { backgroundColor: '#2563EB', borderColor: '#2563EB' },
   pillOptText: { fontSize: 12, fontWeight: '600', color: '#374151' },
   pillOptTextActive: { color: '#FFFFFF' },
-  capitalizeText: { textTransform: 'capitalize' },
 
   qtyAddRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  addBtn: { flex: 1, minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 999, backgroundColor: '#2563EB' },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  stepperInput: { width: 48, textAlign: 'center', fontSize: 17, fontWeight: '800', color: '#111827', paddingVertical: 4 },
+  addBtn: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 999, backgroundColor: '#2563EB' },
   addBtnText: { fontSize: 13, fontWeight: '700', color: '#fff' },
 
-  selectedList: { gap: 8, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#EEF2F7' },
+  selectedList: { gap: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#EEF2F7' },
   selectedRow: { padding: 12, gap: 10, borderRadius: 16, backgroundColor: '#F8FAFC' },
+  itemTop: { flexDirection: 'row', gap: 12 },
+  itemBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   itemThumb: { width: 48, height: 48, borderRadius: 14, backgroundColor: '#F1F5F9', overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   thumbImg: { width: '100%', height: '100%' },
   itemName: { fontSize: 13, fontWeight: '600', color: '#1F2937' },
   itemMeta: { fontSize: 12, color: '#6B7280', marginTop: 2 },
+  stockWarning: { fontSize: 12, fontWeight: '700', color: '#B91C1C', marginTop: 2 },
   itemQtyControls: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  qtySmBtn: { width: 40, height: 40, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9' },
+  qtySmBtn: { width: 38, height: 38, borderRadius: 999, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F1F5F9' },
   qtyVal: { fontSize: 14, fontWeight: '700', color: '#111827', minWidth: 24, textAlign: 'center' },
   lineTotal: { fontSize: 17, fontWeight: '800', color: '#111827' },
 
-  totalBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 16, borderRadius: 16, backgroundColor: '#EFF6FF', marginTop: 6 },
+  totalBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14, borderRadius: 14, backgroundColor: '#EFF6FF', marginTop: 6 },
   totalLabel: { fontSize: 13, fontWeight: '600', color: '#374151' },
   totalVal: { fontSize: 20, fontWeight: '800', color: '#111827' },
 
-  submitBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 52, borderRadius: 999, backgroundColor: '#2563EB', marginTop: 4 },
+  submitBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 50, borderRadius: 999, backgroundColor: '#2563EB', marginTop: 4 },
   submitText: { fontSize: 14, fontWeight: '700', color: '#fff' },
 
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(17,24,39,0.45)', justifyContent: 'flex-end' },
   modalSheet: { backgroundColor: '#fff', borderTopLeftRadius: 24, borderTopRightRadius: 24, maxHeight: '75%' },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    borderBottomWidth: 1,
-    borderBottomColor: '#EEF2F7',
-  },
+  modalHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 18, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#EEF2F7' },
   modalTitle: { fontSize: 15, fontWeight: '800', color: '#111827' },
   modalBody: { padding: 14, gap: 6 },
+  pickerSearch: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 14, marginTop: 12, paddingHorizontal: 16, minHeight: 48, borderRadius: 999, backgroundColor: '#F1F5F9' },
+  pickerSearchInput: { flex: 1, fontSize: 14, color: '#1F2937', paddingVertical: 0 },
   pickerRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 10, borderRadius: 16, backgroundColor: '#F8FAFC' },
   pickerRowActive: { backgroundColor: '#EFF6FF', borderWidth: 1, borderColor: '#BFDBFE' },
   pickerName: { fontSize: 14, fontWeight: '600', color: '#1F2937', flex: 1 },

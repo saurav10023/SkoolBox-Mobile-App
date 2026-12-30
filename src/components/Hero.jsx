@@ -1,6 +1,6 @@
 // src/components/Hero.jsx
 // Compact mobile hero: location, banner with CTA, category shortcuts.
-import React from 'react';
+import React, { memo } from 'react';
 import { ActivityIndicator, ImageBackground, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import {
@@ -35,7 +35,7 @@ const shortcuts = [
   { id: 'shop', label: 'All', Icon: LayoutGrid },
 ];
 
-export default function Hero({ onSectionPress, onRefresh, refreshing = false }) {
+function Hero({ onSectionPress, onRefresh, refreshing = false }) {
   const navigation = useNavigation();
   const goShop = () => navigation.navigate('Catalog');
 
@@ -75,7 +75,7 @@ export default function Hero({ onSectionPress, onRefresh, refreshing = false }) 
         </View>
       </Reveal>
 
-      <Reveal delay={80}>
+      <Reveal delay={40}>
         <ImageBackground source={hero} style={styles.banner} imageStyle={styles.bannerImage}>
           <View style={styles.overlay}>
             <Text style={styles.title}>
@@ -95,7 +95,7 @@ export default function Hero({ onSectionPress, onRefresh, refreshing = false }) 
         </ImageBackground>
       </Reveal>
 
-      <Reveal delay={160}>
+      <Reveal delay={80}>
         <View style={styles.shortcuts}>
           {shortcuts.map(({ id, label, Icon }) => (
             <Pressable
@@ -116,7 +116,7 @@ export default function Hero({ onSectionPress, onRefresh, refreshing = false }) 
         </View>
       </Reveal>
 
-      <Reveal delay={240}>
+      <Reveal delay={120}>
         <View style={styles.trust}>
           <ShieldCheck size={14} color={COLORS.muted} />
           <Text style={styles.trustText}>Quality-checked school essentials</Text>
@@ -125,6 +125,8 @@ export default function Hero({ onSectionPress, onRefresh, refreshing = false }) 
     </View>
   );
 }
+
+export default memo(Hero);
 
 const styles = StyleSheet.create({
   root: { backgroundColor: COLORS.white, paddingHorizontal: 16, paddingVertical: 12, gap: 14 },

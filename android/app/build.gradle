@@ -86,13 +86,16 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk rootProject.ext.compileSdkVersion
 
-    namespace "com.skoolbox"
+    namespace "com.saurav.skoolbox.app"
     defaultConfig {
-        applicationId "com.skoolbox"
+        applicationId "com.saurav.skoolbox.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode 3
+        versionName "1.0.2"
+        ndk {
+            debugSymbolLevel 'SYMBOL_TABLE'
+        }
     }
     signingConfigs {
         debug {

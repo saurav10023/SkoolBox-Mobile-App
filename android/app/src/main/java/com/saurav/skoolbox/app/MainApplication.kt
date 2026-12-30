@@ -1,4 +1,4 @@
-package com.skoolbox
+package com.saurav.skoolbox.app
 
 import android.app.Application
 import android.app.NotificationChannel
@@ -38,6 +38,7 @@ class MainApplication : Application(), ReactApplication {
         NotificationManager.IMPORTANCE_HIGH
       ).apply {
         description = "Notifications for order confirmations, shipping, and refunds"
+        enableVibration(true)
       }
       val adminChannel = NotificationChannel(
         "admin_alerts",
@@ -45,6 +46,7 @@ class MainApplication : Application(), ReactApplication {
         NotificationManager.IMPORTANCE_HIGH
       ).apply {
         description = "Notifications for new orders and low stock alerts"
+        enableVibration(true)
       }
       manager.createNotificationChannel(ordersChannel)
       manager.createNotificationChannel(adminChannel)

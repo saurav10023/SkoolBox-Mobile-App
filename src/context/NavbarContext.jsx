@@ -1,16 +1,34 @@
 // src/context/NavbarContext.jsx
-import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useMemo, useRef } from 'react';
+import { Animated } from 'react-native';
 
 const NavbarContext = createContext(null);
 
 export const NavbarProvider = ({ children }) => {
-  const [scrolled, setScrolledState] = useState(false);
+  const scrollProgress = useRef(new Animated.Value(0)).current;
+  const scrolledRef = useRef(false);
   const handler = useRef(null);
 
-  const setScrolled = useCallback(v => setScrolledState(prev => (prev === v ? prev : v)), []);
+  // Drives the navbar divider natively without triggering React re-renders during scroll
+  const setScrolled = useCallback(
+    v => {
+      const next = !!v;
+      if (scrolledRef.current === next) return;
+      scrolledRef.current = next;
+      Animated.timing(scrollProgress, {
+        toValue: next ? 1 : 0,
+        duration: 150,
+        useNativeDriver: true,
+        isInteraction: false,
+      }).start();
+    },
+    [scrollProgress],
+  );
+
   const registerSectionHandler = useCallback(fn => {
     handler.current = fn;
   }, []);
+
   const scrollToSection = useCallback(id => {
     if (!handler.current) return false;
     handler.current(id);
@@ -18,8 +36,8 @@ export const NavbarProvider = ({ children }) => {
   }, []);
 
   const value = useMemo(
-    () => ({ scrolled, setScrolled, registerSectionHandler, scrollToSection }),
-    [scrolled, setScrolled, registerSectionHandler, scrollToSection],
+    () => ({ scrollProgress, setScrolled, registerSectionHandler, scrollToSection }),
+    [scrollProgress, setScrolled, registerSectionHandler, scrollToSection],
   );
   return <NavbarContext.Provider value={value}>{children}</NavbarContext.Provider>;
 };

@@ -1,5 +1,5 @@
 // src/components/Footer.jsx  (full & compact variants)
-import React from 'react';
+import React, { memo } from 'react';
 import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -72,7 +72,7 @@ const Row = ({ Icon, label, onPress, last }) => (
   </Pressable>
 );
 
-export default function Footer({ variant = 'full', onSectionPress, onBackToTop, extraBottom = 0 }) {
+function Footer({ variant = 'full', onSectionPress, onBackToTop, extraBottom = 0 }) {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
   const { showAlert } = useAppAlert();
@@ -158,6 +158,23 @@ export default function Footer({ variant = 'full', onSectionPress, onBackToTop, 
         <View style={styles.bottom}>
           <View style={styles.credits}>
             <Text style={styles.small}>© {now.getFullYear()} Skool Box Store</Text>
+            <View style={styles.legalLinksRow}>
+              <Pressable
+                onPress={() => navigation.navigate('Legal', { tab: 'privacy' })}
+                hitSlop={6}
+                accessibilityRole="link"
+              >
+                <Text style={styles.legalLink}>Privacy Policy</Text>
+              </Pressable>
+              <Text style={styles.small}>·</Text>
+              <Pressable
+                onPress={() => navigation.navigate('Legal', { tab: 'terms' })}
+                hitSlop={6}
+                accessibilityRole="link"
+              >
+                <Text style={styles.legalLink}>Terms of Service</Text>
+              </Pressable>
+            </View>
             <Pressable onPress={() => openExternal(PORTFOLIO_URL, showAlert)} hitSlop={8}>
               <Text style={styles.small}>
                 Developed by <Text style={styles.dev}>Kumar Saurav</Text>
@@ -185,6 +202,8 @@ export default function Footer({ variant = 'full', onSectionPress, onBackToTop, 
     </View>
   );
 }
+
+export default memo(Footer);
 
 const styles = StyleSheet.create({
   root: {
@@ -250,7 +269,9 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#EEF2F7',
   },
-  credits: { flex: 1, gap: 3 },
+  credits: { flex: 1, gap: 4 },
+  legalLinksRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  legalLink: { fontSize: 11, fontWeight: '600', color: '#2563EB' },
   small: { fontSize: 11, color: '#9CA3AF' },
   dev: { color: '#4B5563', fontWeight: '600' },
   topBtn: {

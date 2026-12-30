@@ -1,18 +1,68 @@
-// src/components/Pulse.jsx  (skeleton block, replaces the web's shimmer)
-import React, { useEffect, useRef } from 'react';
-import { Animated } from 'react-native';
+// src/components/Pulse.jsx  (skeleton block, shares a single native loop across all instances)
+import React, { useEffect } from 'react';
+import { Animated, Easing } from 'react-native';
+import useReduceMotion from '@/hooks/useReduceMotion';
+
+const sharedOpacity = new Animated.Value(0.6);
+let activeCount = 0;
+let sharedLoop = null;
+
+function startSharedLoop() {
+  if (sharedLoop) return;
+  sharedOpacity.setValue(0.48);
+  sharedLoop = Animated.loop(
+    Animated.sequence([
+      Animated.timing(sharedOpacity, {
+        toValue: 1,
+        duration: 680,
+        easing: Easing.inOut(Easing.ease),
+        useNativeDriver: true,
+        isInteraction: false,
+      }),
+      Animated.timing(sharedOpacity, {
+        toValue: 0.48,
+        duration: 680,
+        easing: Easing.inOut(Easing.ease),
+        useNativeDriver: true,
+        isInteraction: false,
+      }),
+    ]),
+  );
+  sharedLoop.start();
+}
+
+function stopSharedLoop() {
+  if (!sharedLoop) return;
+  sharedLoop.stop();
+  sharedLoop = null;
+}
 
 export default function Pulse({ style }) {
-  const v = useRef(new Animated.Value(0.5)).current;
+  const reduceMotion = useReduceMotion();
+
   useEffect(() => {
-    const a = Animated.loop(
-      Animated.sequence([
-        Animated.timing(v, { toValue: 1, duration: 700, useNativeDriver: true }),
-        Animated.timing(v, { toValue: 0.5, duration: 700, useNativeDriver: true }),
-      ]),
-    );
-    a.start();
-    return () => a.stop();
-  }, [v]);
-  return <Animated.View style={[{ backgroundColor: '#DDE6F7', opacity: v }, style]} />;
+    if (reduceMotion) return undefined;
+    activeCount += 1;
+    startSharedLoop();
+    return () => {
+      activeCount = Math.max(0, activeCount - 1);
+      if (activeCount === 0) {
+        stopSharedLoop();
+      }
+    };
+  }, [reduceMotion]);
+
+  return (
+    <Animated.View
+      style={[
+        styles.base,
+        { opacity: reduceMotion ? 0.75 : sharedOpacity },
+        style,
+      ]}
+    />
+  );
 }
+
+const styles = {
+  base: { backgroundColor: '#DDE6F7' },
+};

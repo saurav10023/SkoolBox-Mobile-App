@@ -14,7 +14,6 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   AlertCircle,
-  ArrowLeft,
   Ban,
   Check,
   CheckCircle,
@@ -32,8 +31,10 @@ import {
   XCircle,
 } from 'lucide-react-native';
 import API, { getErrorMessage } from '@/api/axios';
+import { queryClient } from '@/api/queryClient';
 import RazorpayCheckout from 'react-native-razorpay';
 import { generateInvoice } from '@/utils/generateInvoice';
+import { buildRazorpayOptions, getRazorpayErrorInfo } from '@/utils/razorpay';
 import { useAdmin } from '@/context/AdminContext';
 import { useAppAlert } from '@/context/AlertContext';
 import { useAuth } from '@/context/AuthContext';
@@ -83,6 +84,41 @@ const PAYMENT_STATUS_STYLES = {
 };
 
 const prettyStatus = s => String(s || '').replace(/_/g, ' ');
+
+// Preserve populated product/user objects when an update endpoint returns bare IDs
+const mergeOrderUpdate = (prevOrder, nextOrder) => {
+  if (!nextOrder) return prevOrder;
+  if (!prevOrder) return nextOrder;
+
+  const prevItems = Array.isArray(prevOrder.orderItems) ? prevOrder.orderItems : [];
+  const nextItems = Array.isArray(nextOrder.orderItems)
+    ? nextOrder.orderItems.map((item, idx) => {
+        if (item?.product && typeof item.product === 'object' && item.product.name) {
+          return item;
+        }
+        const match =
+          prevItems.find(
+            p =>
+              String(p?.product?._id || p?.product || '') ===
+                String(item?.product?._id || item?.product || '') &&
+              p?.size === item?.size,
+          ) || prevItems[idx];
+        return match?.product && typeof match.product === 'object'
+          ? { ...item, product: match.product }
+          : item;
+      })
+    : prevItems;
+
+  return {
+    ...prevOrder,
+    ...nextOrder,
+    user:
+      nextOrder.user && typeof nextOrder.user === 'object'
+        ? nextOrder.user
+        : prevOrder.user,
+    orderItems: nextItems,
+  };
+};
 
 const formatDate = dateStr => {
   try {
@@ -204,6 +240,7 @@ export default function OrderDetailScreen() {
 
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [paymentError, setPaymentError] = useState('');
+  const [paymentSuccess, setPaymentSuccess] = useState('');
   const [invoiceLoading, setInvoiceLoading] = useState(false);
 
   const fetchOrder = useCallback(async () => {
@@ -224,14 +261,15 @@ export default function OrderDetailScreen() {
     }
   }, [id]);
 
+  const userId = user?._id;
   useEffect(() => {
     if (authLoading) return;
-    if (!user) {
+    if (!userId) {
       navigation.navigate('Login');
       return;
     }
     fetchOrder();
-  }, [id, user, authLoading, navigation, fetchOrder]);
+  }, [id, userId, authLoading, navigation, fetchOrder]);
 
   const handleCancelOrder = async () => {
     setCancelling(true);
@@ -239,7 +277,7 @@ export default function OrderDetailScreen() {
     setShowConfirmCancel(false);
     try {
       const res = await API.patch(`/api/v1/orders/${id}/cancel`);
-      setOrder(res.data.data);
+      setOrder(prev => mergeOrderUpdate(prev, res.data.data));
       setCancelSuccess('Order cancelled.');
       if (user?.role === 'admin') refreshAdminBadges();
     } catch (err) {
@@ -266,58 +304,81 @@ export default function OrderDetailScreen() {
   const handlePayNow = async () => {
     setPaymentLoading(true);
     setPaymentError('');
+    setPaymentSuccess('');
     try {
       const res = await API.post('/api/v1/payment/create-order', {
         orderId: order._id,
+        flow: 'order_retry',
       });
-      const { razorpayOrderId, amount, currency, key } = res.data.data || {};
+      const {
+        razorpayOrderId,
+        amount,
+        currency,
+        key,
+        description: serverDescription,
+        notes: serverNotes,
+      } = res.data.data || {};
       if (!razorpayOrderId || !key) {
         setPaymentError("Couldn't start the payment session. Try again.");
         return;
       }
 
-      const options = {
+      const options = buildRazorpayOptions({
         key,
-        amount: String(amount),
-        currency: currency || 'INR',
-        order_id: razorpayOrderId,
-        name: 'Skool Box',
-        description: `Order #${order.orderNumber || order._id.slice(-6).toUpperCase()}`,
-        prefill: {
-          contact: order.phoneNumber || '',
-          email: user?.email || '',
-          name: user?.username || '',
-        },
-        theme: { color: C.primary },
-      };
+        amount,
+        currency,
+        razorpayOrderId,
+        order,
+        customerName: order.customerName || order.user?.username || user?.username || '',
+        phoneNumber: order.phoneNumber || '',
+        email: order.email || user?.email || '',
+        deliveryAddress: order.deliveryAddress || '',
+        city: order.city || '',
+        flow: 'order_retry',
+        serverDescription,
+        serverNotes,
+        themeColor: C.primary,
+      });
 
       let paymentResponse;
       try {
         paymentResponse = await RazorpayCheckout.open(options);
-      } catch {
+      } catch (payErr) {
+        const { message } = getRazorpayErrorInfo(payErr);
         try {
           const failRes = await API.post('/api/v1/payment/failure', {
             razorpay_order_id: razorpayOrderId,
           });
-          if (failRes.data?.data) setOrder(failRes.data.data);
+          if (failRes.data?.data) {
+            setOrder(prev => mergeOrderUpdate(prev, failRes.data.data));
+          }
           if (user?.role === 'admin') refreshAdminBadges();
-          setPaymentError('Payment cancelled. Your order has been cancelled.');
-        } catch {
-          setPaymentError('Something went wrong. Contact support.');
+          setPaymentError(message);
+        } catch (failErr) {
+          setPaymentError(
+            getErrorMessage(
+              failErr,
+              `${message} Refresh the page to check the latest order status.`,
+            ),
+          );
         }
         return;
       }
 
       try {
         const verifyRes = await API.post('/api/v1/payment/verify', {
-          razorpay_order_id: paymentResponse.razorpay_order_id,
+          razorpay_order_id: paymentResponse.razorpay_order_id || razorpayOrderId,
           razorpay_payment_id: paymentResponse.razorpay_payment_id,
           razorpay_signature: paymentResponse.razorpay_signature,
         });
-        setOrder(verifyRes.data.data);
+        setOrder(prev => mergeOrderUpdate(prev, verifyRes.data.data));
+        setPaymentSuccess('Payment received! Your order is confirmed.');
+        queryClient.invalidateQueries({ queryKey: ['products'] });
         if (user?.role === 'admin') refreshAdminBadges();
-      } catch {
-        setPaymentError("Couldn't verify your payment. Contact support.");
+      } catch (verifyErr) {
+        setPaymentError(
+          getErrorMessage(verifyErr, "Couldn't verify your payment. Contact support."),
+        );
       }
     } catch (err) {
       setPaymentError(getErrorMessage(err, "Couldn't start the payment."));
@@ -413,15 +474,15 @@ export default function OrderDetailScreen() {
         <View style={styles.scrollContent}>
           {/* Top bar */}
           <View style={styles.topRow}>
+            <Text style={styles.title}>Order details</Text>
             <Pressable
               onPress={() => navigation.navigate('Profile')}
               accessibilityRole="button"
-              accessibilityLabel="Back to profile"
-              style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
+              accessibilityLabel="View all orders in profile"
+              style={({ pressed }) => [styles.allOrdersPill, pressed && styles.pressed]}
             >
-              <ArrowLeft size={18} color={C.textSecondary} strokeWidth={1.9} />
+              <Text style={styles.allOrdersText}>All orders</Text>
             </Pressable>
-            <Text style={styles.title}>Order details</Text>
           </View>
 
           {/* Summary */}
@@ -457,6 +518,7 @@ export default function OrderDetailScreen() {
           <Feedback tone="error" message={cancelError} />
           <Feedback tone="success" message={cancelSuccess} />
           <Feedback tone="error" message={paymentError} />
+          <Feedback tone="success" message={paymentSuccess} />
           <Feedback tone="error" message={deleteError} />
 
           {/* Progress */}
@@ -797,15 +859,16 @@ const styles = StyleSheet.create({
   scrollContent: { flex: 1, padding: 16, paddingBottom: 24, gap: 16 },
 
   /* Top bar */
-  topRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  iconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: C.fill,
+  topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  allOrdersPill: {
+    minHeight: 34,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    backgroundColor: C.primarySoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  allOrdersText: { fontSize: 12, fontWeight: '700', color: C.primary },
   title: { fontSize: 20, fontWeight: '800', color: C.text, letterSpacing: -0.3 },
 
   /* Error state */

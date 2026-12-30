@@ -81,6 +81,7 @@ export default function Orders({ showToast, onStatsChange }) {
   const [searchTotalPages, setSearchTotalPages] = useState(1);
   const [suggestOpen, setSuggestOpen] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(25);
   const searchIdRef = useRef(0);
 
   const activeFilterCount = [statusFilter, paymentFilter, startDate, endDate].filter(Boolean).length;
@@ -105,6 +106,10 @@ export default function Orders({ showToast, onStatsChange }) {
   useEffect(() => {
     fetchOrders();
   }, [fetchOrders]);
+
+  useEffect(() => {
+    setVisibleCount(25);
+  }, [view, sourceFilter]);
 
   const runSearch = useCallback(async () => {
     const requestId = ++searchIdRef.current;
@@ -157,6 +162,12 @@ export default function Orders({ showToast, onStatsChange }) {
     setStartDate('');
     setEndDate('');
     setSearchPage(1);
+  };
+
+  const clearSearchText = () => {
+    setSearchQuery('');
+    setSearchPage(1);
+    setSuggestOpen(false);
   };
 
   const clearSearch = () => {
@@ -648,7 +659,7 @@ export default function Orders({ showToast, onStatsChange }) {
             style={styles.searchInput}
           />
           {!!searchQuery && (
-            <Pressable onPress={clearSearch} hitSlop={14} accessibilityLabel="Clear search">
+            <Pressable onPress={clearSearchText} hitSlop={14} accessibilityLabel="Clear search text">
               <X size={16} color="#9CA3AF" />
             </Pressable>
           )}
@@ -853,20 +864,34 @@ export default function Orders({ showToast, onStatsChange }) {
             </View>
           ) : (
             <View style={styles.listGap}>
-              {currentOrders.map(order => renderOrderCard(order, view === 'active'))}
+              {currentOrders
+                .slice(0, visibleCount)
+                .map(order => renderOrderCard(order, view === 'active'))}
+              {currentOrders.length > visibleCount && (
+                <Pressable
+                  onPress={() => setVisibleCount(c => c + 25)}
+                  style={({ pressed }) => [styles.loadMoreBtn, pressed && styles.pressed]}
+                  accessibilityRole="button"
+                >
+                  <Text style={styles.loadMoreText}>
+                    Show more ({currentOrders.length - visibleCount} remaining)
+                  </Text>
+                </Pressable>
+              )}
             </View>
           )}
         </>
       )}
 
-      {/* Filter Modal */}
-      <Modal
-        visible={showFilters}
-        transparent
-        animationType="slide"
-        statusBarTranslucent
-        onRequestClose={() => setShowFilters(false)}
-      >
+      {/* Filter Modal (lazy-mounted) */}
+      {showFilters && (
+        <Modal
+          visible
+          transparent
+          animationType="slide"
+          statusBarTranslucent
+          onRequestClose={() => setShowFilters(false)}
+        >
         <KeyboardAvoidingView behavior="padding" style={styles.modalBackdrop}>
           <View style={[styles.modalSheet, { marginTop: insets.top + 16 }]}>
             <View style={styles.modalHeader}>
@@ -993,7 +1018,8 @@ export default function Orders({ showToast, onStatsChange }) {
             </View>
           </View>
         </KeyboardAvoidingView>
-      </Modal>
+        </Modal>
+      )}
 
       {confirmAction && (
         <ConfirmModal
@@ -1128,6 +1154,8 @@ const styles = StyleSheet.create({
   emptyText: { fontSize: 13, color: '#6B7280' },
 
   paginationRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, paddingTop: 6 },
+  loadMoreBtn: { alignItems: 'center', justifyContent: 'center', minHeight: 44, borderRadius: 999, backgroundColor: '#EFF6FF' },
+  loadMoreText: { fontSize: 13, fontWeight: '700', color: '#2563EB' },
   pageBtn: { minHeight: 40, justifyContent: 'center', paddingHorizontal: 18, borderRadius: 999, backgroundColor: '#FFFFFF', borderWidth: 1, borderColor: '#EEF2F7' },
   pageBtnText: { fontSize: 12, fontWeight: '700', color: '#374151' },
   pageInfo: { fontSize: 12, color: '#6B7280' },

@@ -1,4 +1,4 @@
-package com.skoolbox
+package com.saurav.skoolbox.app
 
 import com.facebook.react.ReactActivity
 import com.facebook.react.ReactActivityDelegate

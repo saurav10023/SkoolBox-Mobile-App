@@ -144,7 +144,7 @@ export default function CartScreen() {
                 onPress={() => navigation.goBack()}
                 accessibilityRole="button"
                 accessibilityLabel="Go back"
-                hitSlop={2}
+                hitSlop={8}
                 style={({ pressed }) => [styles.iconBtn, pressed && styles.pressed]}
               >
                 <ArrowLeft size={18} color={C.textSecondary} strokeWidth={1.9} />
@@ -211,8 +211,8 @@ export default function CartScreen() {
               {/* Items */}
               <View style={styles.itemsList}>
                 {cart.items.map((item, idx) => {
-                  const productId = item.product?._id || item.product;
-                  const key = `${productId}-${item.size}`;
+                  const productId = item.product?._id || (typeof item.product === 'string' ? item.product : null);
+                  const key = `${productId || idx}-${item.size}`;
                   const isUpdating = updatingItem === key;
                   const isRemoving = removingItem === key;
                   const productName = item.product?.name || 'Product';
@@ -228,13 +228,15 @@ export default function CartScreen() {
                       : 0;
                   const minusOff = isUpdating || item.quantity <= 1;
                   const plusOff = isUpdating || item.quantity >= maxStock;
+                  const openProduct = () =>
+                    productId && navigation.navigate('ProductDetail', { id: productId });
 
                   return (
-                    <Reveal key={key} delay={Math.min(idx, 8) * 70}>
-                      <View style={[styles.itemCard, isRemoving && styles.itemRemoving]}>
+                      <View key={key} style={[styles.itemCard, isRemoving && styles.itemRemoving]}>
                         {/* Image */}
                         <Pressable
-                          onPress={() => navigation.navigate('ProductDetail', { id: productId })}
+                          onPress={openProduct}
+                          disabled={!productId}
                           accessibilityRole="button"
                           accessibilityLabel={`Open ${productName}`}
                           style={styles.thumbBox}
@@ -257,9 +259,8 @@ export default function CartScreen() {
                           <View style={styles.itemTopRow}>
                             <View style={styles.flex1}>
                               <Pressable
-                                onPress={() =>
-                                  navigation.navigate('ProductDetail', { id: productId })
-                                }
+                                onPress={openProduct}
+                                disabled={!productId}
                                 accessibilityRole="link"
                               >
                                 <Text style={styles.itemName} numberOfLines={2}>
@@ -346,22 +347,20 @@ export default function CartScreen() {
                           </View>
                         </View>
                       </View>
-                    </Reveal>
                   );
                 })}
               </View>
 
               {/* Order summary */}
-              <Reveal delay={120}>
                 <View style={styles.summaryCard}>
                   <Text style={styles.title}>Order summary</Text>
 
                   <View style={styles.summaryLines}>
-                    {cart.items.map(item => {
+                    {cart.items.map((item, idx) => {
                       const productId = item.product?._id || item.product;
                       const productName = item.product?.name || 'Product';
                       return (
-                        <View key={`${productId}-${item.size}`} style={styles.summaryRow}>
+                        <View key={`${productId || idx}-${item.size}`} style={styles.summaryRow}>
                           <Text style={styles.summaryLabel} numberOfLines={1}>
                             {productName} ({item.size}) × {item.quantity}
                           </Text>
@@ -393,7 +392,6 @@ export default function CartScreen() {
                     <Text style={styles.secondaryBtnText}>Continue shopping</Text>
                   </Pressable>
                 </View>
-              </Reveal>
             </View>
           )}
         </View>

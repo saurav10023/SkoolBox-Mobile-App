@@ -28,7 +28,9 @@ import {
   Zap,
 } from 'lucide-react-native';
 import API, { getErrorMessage } from '@/api/axios';
+import { queryClient } from '@/api/queryClient';
 import RazorpayCheckout from 'react-native-razorpay';
+import { buildRazorpayOptions, getRazorpayErrorInfo } from '@/utils/razorpay';
 import { useAdmin } from '@/context/AdminContext';
 import { useAuth } from '@/context/AuthContext';
 import { useCart } from '@/context/CartContext';
@@ -103,6 +105,8 @@ export default function CheckoutScreen() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState(false);
   const [placedOrderId, setPlacedOrderId] = useState(null);
+  const [redirecting, setRedirecting] = useState(false);
+  const [cartOrderCancelled, setCartOrderCancelled] = useState(false);
   const redirectTimerRef = useRef(null);
 
   useEffect(() => () => {
@@ -112,6 +116,7 @@ export default function CheckoutScreen() {
   const scheduleOrderRedirect = useCallback(
     (orderId, delayMs) => {
       if (redirectTimerRef.current) clearTimeout(redirectTimerRef.current);
+      setRedirecting(true);
       redirectTimerRef.current = setTimeout(() => {
         navigation.replace('OrderDetail', { id: orderId });
       }, delayMs);
@@ -141,14 +146,15 @@ export default function CheckoutScreen() {
     }
   }, []);
 
+  const userId = user?._id;
   useEffect(() => {
     if (authLoading) return;
-    if (!user) {
+    if (!userId) {
       navigation.navigate('Login');
       return;
     }
     fetchAddresses();
-  }, [user, authLoading, navigation, fetchAddresses]);
+  }, [userId, authLoading, navigation, fetchAddresses]);
 
   useEffect(() => {
     if (authLoading || isBuyNow || cartLoading || placing || success || placedOrderId) return;
@@ -173,23 +179,39 @@ export default function CheckoutScreen() {
 
   const getDeliveryDetails = () => {
     if (showNewForm) {
+      const cleanAddr = newAddress.fullAddress.trim();
+      const cleanCity = newAddress.city.trim();
       return {
         phoneNumber: newAddress.phone,
-        deliveryAddress: `${newAddress.fullAddress}, ${newAddress.city}`,
-        city: newAddress.city,
+        deliveryAddress: `${cleanAddr}, ${cleanCity}`,
+        city: cleanCity,
       };
     }
     if (selectedAddress) {
-      const parts = selectedAddress.fullAddress
+      const explicitCity = String(selectedAddress.city || '').trim();
+      const parts = String(selectedAddress.fullAddress || '')
         .split(',')
         .map(s => s.trim())
         .filter(Boolean);
       const last = parts[parts.length - 1];
-      let city =
-        last && /^\d{6}$/.test(last) && parts.length > 1
-          ? parts[parts.length - 2]
-          : last || 'N/A';
-      if (/^\d{6}$/.test(city)) city = 'N/A';
+      let city = explicitCity;
+      if (!city) {
+        if (parts.length > 1) {
+          city =
+            last && /^\d{6}$/.test(last) && parts.length > 1
+              ? parts[parts.length - 2]
+              : last || 'Gumla';
+        } else if (last) {
+          city = /gumla/i.test(last)
+            ? 'Gumla'
+            : last.split(/\s+/).length <= 2
+              ? last
+              : 'Gumla';
+        } else {
+          city = 'Gumla';
+        }
+      }
+      if (/^\d{6}$/.test(city)) city = 'Gumla';
       return {
         phoneNumber: selectedAddress.phone,
         deliveryAddress: selectedAddress.fullAddress,
@@ -208,15 +230,16 @@ export default function CheckoutScreen() {
 
     setPlacing(true);
     setError('');
+    setCartOrderCancelled(false);
     let createdOrderId = null;
 
     try {
       if (showNewForm && saveNewAddress && addresses.length < 5) {
         try {
           const res = await API.post('/api/v1/users/addresses', {
-            name: newAddress.name,
+            name: newAddress.name.trim(),
             phone: newAddress.phone,
-            fullAddress: `${newAddress.fullAddress}, ${newAddress.city}`,
+            fullAddress: `${newAddress.fullAddress.trim()}, ${newAddress.city.trim()}`,
             isDefault: addresses.length === 0,
           });
           setAddresses(res.data.data || []);
@@ -250,10 +273,19 @@ export default function CheckoutScreen() {
       if (!isBuyNow) await fetchCart(true);
       if (user?.role === 'admin') refreshAdminBadges();
 
+      const flow = isBuyNow ? 'buy_now' : 'cart_checkout';
       const payRes = await API.post('/api/v1/payment/create-order', {
         orderId: createdOrderId,
+        flow,
       });
-      const { razorpayOrderId, amount, currency, key } = payRes.data.data || {};
+      const {
+        razorpayOrderId,
+        amount,
+        currency,
+        key,
+        description: serverDescription,
+        notes: serverNotes,
+      } = payRes.data.data || {};
 
       if (!razorpayOrderId || !key) {
         setError(
@@ -264,25 +296,32 @@ export default function CheckoutScreen() {
         return;
       }
 
-      const options = {
+      const customerName =
+        (showNewForm ? newAddress.name.trim() : selectedAddress?.name) ||
+        user?.username ||
+        '';
+      const options = buildRazorpayOptions({
         key,
-        amount: String(amount),
-        currency: currency || 'INR',
-        order_id: razorpayOrderId,
-        name: 'Skool Box',
-        description: 'Order Payment',
-        prefill: {
-          contact: details.phoneNumber,
-          email: user?.email || '',
-          name: user?.username || '',
-        },
-        theme: { color: C.primary },
-      };
+        amount,
+        currency,
+        razorpayOrderId,
+        order,
+        orderItems,
+        customerName,
+        phoneNumber: details.phoneNumber,
+        email: user?.email || '',
+        deliveryAddress: details.deliveryAddress,
+        city: details.city,
+        flow,
+        serverDescription,
+        serverNotes,
+        themeColor: C.primary,
+      });
 
       let paymentResponse;
       try {
         paymentResponse = await RazorpayCheckout.open(options);
-      } catch {
+      } catch (payErr) {
         try {
           await API.post('/api/v1/payment/failure', {
             razorpay_order_id: razorpayOrderId,
@@ -291,22 +330,31 @@ export default function CheckoutScreen() {
         } catch {
           // non-blocking
         }
-        setError('Payment cancelled. Your order has been cancelled.');
+        const { message } = getRazorpayErrorInfo(payErr);
+        setError(message);
+        if (!isBuyNow) setCartOrderCancelled(true);
         setPlacing(false);
         return;
       }
 
       try {
         await API.post('/api/v1/payment/verify', {
-          razorpay_order_id: paymentResponse.razorpay_order_id,
+          razorpay_order_id: paymentResponse.razorpay_order_id || razorpayOrderId,
           razorpay_payment_id: paymentResponse.razorpay_payment_id,
           razorpay_signature: paymentResponse.razorpay_signature,
         });
+        queryClient.invalidateQueries({ queryKey: ['products'] });
+        if (user?.role === 'admin') refreshAdminBadges();
         setSuccess(true);
         setPlacing(false);
         scheduleOrderRedirect(createdOrderId, 2000);
-      } catch {
-        setError("Couldn't verify your payment. Check your orders page.");
+      } catch (verifyErr) {
+        setError(
+          getErrorMessage(
+            verifyErr,
+            "Couldn't verify your payment. Check your orders page.",
+          ),
+        );
         setPlacing(false);
         scheduleOrderRedirect(createdOrderId, 1500);
       }
@@ -322,7 +370,7 @@ export default function CheckoutScreen() {
     }
   };
 
-  const payDisabled = placing || !isFormValid();
+  const payDisabled = placing || redirecting || !isFormValid();
 
   /* ---------- Loading: skeletons shaped like the final cards ---------- */
   if (loading) {
@@ -660,32 +708,63 @@ export default function CheckoutScreen() {
                     </View>
                   )}
 
-                  <Pressable
-                    onPress={handlePlaceOrder}
-                    disabled={payDisabled}
-                    accessibilityRole="button"
-                    accessibilityState={{ disabled: payDisabled, busy: placing }}
-                    style={({ pressed }) => [
-                      styles.primaryBtnFull,
-                      payDisabled && styles.btnDisabled,
-                      pressed && !payDisabled && styles.pressed,
-                    ]}
-                  >
-                    {placing ? (
-                      <ActivityIndicator size="small" color={C.faint} />
-                    ) : (
-                      <CheckCircle
-                        size={16}
-                        color={payDisabled ? C.faint : C.surface}
-                        strokeWidth={1.9}
-                      />
-                    )}
-                    <Text style={[styles.primaryBtnText, payDisabled && styles.btnTextDisabled]}>
-                      {placing ? 'Opening payment…' : 'Pay now'}
-                    </Text>
-                  </Pressable>
+                  {cartOrderCancelled && placedOrderId ? (
+                    <Pressable
+                      onPress={() => navigation.replace('OrderDetail', { id: placedOrderId })}
+                      accessibilityRole="button"
+                      style={({ pressed }) => [styles.primaryBtnFull, pressed && styles.pressed]}
+                    >
+                      <Text style={styles.primaryBtnText}>View order</Text>
+                      <ArrowRight size={16} color={C.surface} strokeWidth={1.9} />
+                    </Pressable>
+                  ) : (
+                    <Pressable
+                      onPress={handlePlaceOrder}
+                      disabled={payDisabled}
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: payDisabled, busy: placing || redirecting }}
+                      style={({ pressed }) => [
+                        styles.primaryBtnFull,
+                        payDisabled && styles.btnDisabled,
+                        pressed && !payDisabled && styles.pressed,
+                      ]}
+                    >
+                      {placing || redirecting ? (
+                        <ActivityIndicator size="small" color={C.faint} />
+                      ) : (
+                        <CheckCircle
+                          size={16}
+                          color={payDisabled ? C.faint : C.surface}
+                          strokeWidth={1.9}
+                        />
+                      )}
+                      <Text style={[styles.primaryBtnText, payDisabled && styles.btnTextDisabled]}>
+                        {redirecting
+                          ? 'Redirecting to order…'
+                          : placing
+                            ? 'Opening payment…'
+                            : 'Pay now'}
+                      </Text>
+                    </Pressable>
+                  )}
 
-                  <Text style={styles.termsNote}>By paying, you agree to our terms.</Text>
+                  <Text style={styles.termsNote}>
+                    By paying, you agree to our{' '}
+                    <Text
+                      onPress={() => navigation.navigate('Legal', { tab: 'terms' })}
+                      style={styles.termsLink}
+                    >
+                      Terms of Service
+                    </Text>{' '}
+                    and{' '}
+                    <Text
+                      onPress={() => navigation.navigate('Legal', { tab: 'privacy' })}
+                      style={styles.termsLink}
+                    >
+                      Privacy Policy
+                    </Text>
+                    .
+                  </Text>
                 </View>
               </View>
             </Reveal>
@@ -931,7 +1010,8 @@ const styles = StyleSheet.create({
   primaryBtnText: { color: C.surface, fontSize: 14, fontWeight: '700' },
   btnDisabled: { backgroundColor: C.disabledFill },
   btnTextDisabled: { color: C.faint },
-  termsNote: { fontSize: 11, textAlign: 'center', color: C.faint },
+  termsNote: { fontSize: 11, textAlign: 'center', color: C.faint, lineHeight: 16 },
+  termsLink: { color: C.primary, fontWeight: '600' },
 
   /* Success */
   successCard: {

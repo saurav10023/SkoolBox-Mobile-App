@@ -6,7 +6,6 @@ import {
   Modal,
   Pressable,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -17,17 +16,13 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  KeyRound,
-  Mail,
-  Phone,
-  Share2,
   ShieldAlert,
   Sparkles,
-  User,
   UserPlus,
   X,
 } from 'lucide-react-native';
 import API, { getErrorMessage } from '@/api/axios';
+import { UserCreatedView } from './ShareModals';
 
 const makeSuggestedUsername = name => {
   const cleaned = String(name || '')
@@ -47,6 +42,16 @@ const EMPTY_FORM = {
   mobileNumber: '',
   email: '',
   password: '',
+};
+
+// Shared props to stop autofill and autocorrect on every input
+const INPUT_PROPS = {
+  autoCapitalize: 'none',
+  autoCorrect: false,
+  autoComplete: 'off',
+  importantForAutofill: 'no',
+  textContentType: 'none',
+  placeholderTextColor: '#9CA3AF',
 };
 
 export function CreateUserPromptModal({
@@ -70,10 +75,8 @@ export function CreateUserPromptModal({
     if (visible && !wasVisibleRef.current) {
       setPhase('form');
       setForm({
+        ...EMPTY_FORM,
         username: makeSuggestedUsername(initialData?.name),
-        mobileNumber: '',
-        email: '',
-        password: '',
       });
       setShowPassword(true);
       setCreating(false);
@@ -83,7 +86,9 @@ export function CreateUserPromptModal({
     wasVisibleRef.current = visible;
   }, [visible, initialData]);
 
+  const isCreated = phase === 'created';
   const isMobileValid = /^[0-9]{10}$/.test(form.mobileNumber);
+  const setField = (key, value) => setForm(prev => ({ ...prev, [key]: value }));
 
   const handleClose = () => {
     if (creating) return;
@@ -128,10 +133,7 @@ export function CreateUserPromptModal({
       }
       const res = await API.post('/api/v1/users/admin/create-user', payload);
       const createdUser = res.data?.data;
-      setCreatedResult({
-        user: createdUser,
-        plainPassword: form.password,
-      });
+      setCreatedResult({ user: createdUser, plainPassword: form.password });
       setPhase('created');
       onUserCreated?.(createdUser);
     } catch (err) {
@@ -141,31 +143,11 @@ export function CreateUserPromptModal({
     }
   };
 
-  const handleShareCredentials = async () => {
-    if (!createdResult?.user) {
-      return;
-    }
-    const { user, plainPassword } = createdResult;
-    const message =
-      `Your Skool Box account is ready for your order:\n\n` +
-      `User ID: ${user.username}\n` +
-      `Mobile: ${user.mobileNumber}\n` +
-      `Password: ${plainPassword}\n\n` +
-      `Sign in with your User ID or Mobile number to view and track your order in your profile.`;
-    try {
-      await Share.share({
-        title: 'Skool Box Login Details',
-        message,
-      });
-    } catch {
-      // User dismissed share sheet
-    }
+  const resolvedUser = createdResult?.user || {
+    username: form.username.trim().toLowerCase(),
+    mobileNumber: form.mobileNumber.trim(),
+    role: 'user',
   };
-
-  const activeUser = createdResult?.user;
-  const displayUsername =
-    activeUser?.username || form.username.trim().toLowerCase();
-  const displayMobile = activeUser?.mobileNumber || form.mobileNumber.trim();
   const displayPassword = createdResult?.plainPassword || form.password;
 
   return (
@@ -199,65 +181,40 @@ export function CreateUserPromptModal({
               <X size={16} color="#64748B" />
             </Pressable>
 
-            <View
-              style={[
-                styles.dialogIconBox,
-                phase === 'created' && styles.dialogIconBoxSuccess,
-              ]}
-            >
-              {phase === 'created' ? (
+            {isCreated && (
+              <View style={styles.successIconBox}>
                 <CheckCircle2 size={24} color="#15803D" />
-              ) : (
-                <UserPlus size={24} color="#2563EB" />
-              )}
-            </View>
+              </View>
+            )}
 
             <Text style={styles.dialogTitle}>
-              {phase === 'created'
-                ? 'User Created & Linked'
-                : 'Create User for Order'}
+              {isCreated ? 'User Created & Linked' : 'Create User'}
             </Text>
             <Text style={styles.dialogSubtitle}>
-              {phase === 'created'
-                ? 'Share this User ID and password with the customer so they can view this order in their profile.'
-                : 'Creating a new user account for this order. Set the User ID and password to share with the customer.'}
+              {isCreated
+                ? 'Share the User ID and password with the customer.'
+                : 'For this order'}
             </Text>
 
-            {phase === 'form' ? (
+            {!isCreated ? (
               <View style={styles.formGap}>
-                <View style={styles.fieldLabelRow}>
-                  <User size={12} color="#4B5563" />
-                  <Text style={styles.fieldLabel}>User ID (Username) *</Text>
-                </View>
+                <Text style={styles.fieldLabel}>User ID *</Text>
                 <TextInput
+                  {...INPUT_PROPS}
                   value={form.username}
-                  onChangeText={username => setForm(prev => ({ ...prev, username }))}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  autoComplete="off"
-                  importantForAutofill="no"
-                  textContentType="none"
+                  onChangeText={v => setField('username', v)}
                   placeholder="e.g. rahul_sharma"
-                  placeholderTextColor="#9CA3AF"
                   style={styles.input}
                 />
 
-                <View style={styles.fieldLabelRow}>
-                  <Phone size={12} color="#4B5563" />
-                  <Text style={styles.fieldLabel}>Mobile Number *</Text>
-                </View>
+                <Text style={styles.fieldLabel}>Mobile Number *</Text>
                 <TextInput
+                  {...INPUT_PROPS}
                   value={form.mobileNumber}
+                  onChangeText={v => setField('mobileNumber', v.replace(/\D/g, ''))}
                   keyboardType="phone-pad"
                   maxLength={10}
-                  autoComplete="off"
-                  importantForAutofill="no"
-                  textContentType="none"
-                  placeholder="10-digit mobile number"
-                  placeholderTextColor="#9CA3AF"
-                  onChangeText={t =>
-                    setForm(prev => ({ ...prev, mobileNumber: t.replace(/\D/g, '') }))
-                  }
+                  placeholder="10-digit number"
                   style={[
                     styles.input,
                     form.mobileNumber && !isMobileValid && styles.inputError,
@@ -265,14 +222,9 @@ export function CreateUserPromptModal({
                 />
 
                 <View style={styles.passHeaderRow}>
-                  <View style={styles.fieldLabelRow}>
-                    <KeyRound size={12} color="#4B5563" />
-                    <Text style={styles.fieldLabel}>Password to Share *</Text>
-                  </View>
+                  <Text style={styles.fieldLabel}>Password *</Text>
                   <Pressable
-                    onPress={() =>
-                      setForm(prev => ({ ...prev, password: generateTempPassword() }))
-                    }
+                    onPress={() => setField('password', generateTempPassword())}
                     style={styles.genBtn}
                   >
                     <Sparkles size={11} color="#2563EB" />
@@ -281,18 +233,11 @@ export function CreateUserPromptModal({
                 </View>
                 <View style={styles.passWrap}>
                   <TextInput
+                    {...INPUT_PROPS}
                     value={form.password}
-                    onChangeText={password =>
-                      setForm(prev => ({ ...prev, password }))
-                    }
+                    onChangeText={v => setField('password', v)}
                     secureTextEntry={!showPassword}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    autoComplete="off"
-                    importantForAutofill="no"
-                    textContentType="none"
                     placeholder="Min. 6 characters"
-                    placeholderTextColor="#9CA3AF"
                     style={[styles.input, styles.passInput]}
                   />
                   <Pressable
@@ -309,23 +254,15 @@ export function CreateUserPromptModal({
                   </Pressable>
                 </View>
 
-                <View style={styles.fieldLabelRow}>
-                  <Mail size={12} color="#4B5563" />
-                  <Text style={styles.fieldLabel}>
-                    Email <Text style={styles.optional}>(optional)</Text>
-                  </Text>
-                </View>
+                <Text style={styles.fieldLabel}>
+                  Email <Text style={styles.optional}>(optional)</Text>
+                </Text>
                 <TextInput
+                  {...INPUT_PROPS}
                   value={form.email}
-                  onChangeText={email => setForm(prev => ({ ...prev, email }))}
+                  onChangeText={v => setField('email', v)}
                   keyboardType="email-address"
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  autoComplete="off"
-                  importantForAutofill="no"
-                  textContentType="none"
                   placeholder="customer@example.com"
-                  placeholderTextColor="#9CA3AF"
                   style={styles.input}
                 />
 
@@ -361,47 +298,13 @@ export function CreateUserPromptModal({
                 </View>
               </View>
             ) : (
-              <View style={styles.formGap}>
-                <View style={styles.credBox}>
-                  <View style={styles.credRow}>
-                    <View style={styles.credLabelWrap}>
-                      <User size={14} color="#64748B" />
-                      <Text style={styles.credLabel}>User ID</Text>
-                    </View>
-                    <Text style={styles.credValue} selectable>
-                      {displayUsername}
-                    </Text>
-                  </View>
-                  <View style={styles.credDivider} />
-                  <View style={styles.credRow}>
-                    <View style={styles.credLabelWrap}>
-                      <Phone size={14} color="#64748B" />
-                      <Text style={styles.credLabel}>Mobile</Text>
-                    </View>
-                    <Text style={styles.credValue} selectable>
-                      {displayMobile}
-                    </Text>
-                  </View>
-                  <View style={styles.credDivider} />
-                  <View style={styles.credRow}>
-                    <View style={styles.credLabelWrap}>
-                      <KeyRound size={14} color="#64748B" />
-                      <Text style={styles.credLabel}>Password</Text>
-                    </View>
-                    <Text style={styles.credValue} selectable>
-                      {displayPassword}
-                    </Text>
-                  </View>
-                </View>
-
-                <Pressable onPress={handleShareCredentials} style={styles.shareBtn}>
-                  <Share2 size={16} color="#2563EB" />
-                  <Text style={styles.shareBtnText}>Share ID & Password</Text>
-                </Pressable>
-                <Pressable onPress={handleClose} style={styles.proceedBtn}>
-                  <Text style={styles.proceedBtnText}>Proceed to Order</Text>
-                </Pressable>
-              </View>
+              <UserCreatedView
+                user={resolvedUser}
+                plainPassword={displayPassword}
+                forOrder
+                onDone={handleClose}
+                doneLabel="Proceed to Order"
+              />
             )}
           </View>
         </ScrollView>
@@ -424,74 +327,65 @@ const styles = StyleSheet.create({
   },
   dialogCard: {
     backgroundColor: '#FFFFFF',
-    borderRadius: 24,
-    padding: 20,
-    gap: 10,
-    position: 'relative',
+    borderRadius: 20,
+    padding: 16,
+    gap: 6,
   },
   closeBtn: {
     position: 'absolute',
-    right: 14,
-    top: 14,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
+    right: 12,
+    top: 12,
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 2,
   },
-  dialogIconBox: {
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    backgroundColor: '#EFF6FF',
+  successIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    backgroundColor: '#DCFCE7',
     alignItems: 'center',
     justifyContent: 'center',
     alignSelf: 'center',
   },
-  dialogIconBoxSuccess: {
-    backgroundColor: '#DCFCE7',
-  },
   dialogTitle: {
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '800',
     color: '#111827',
     textAlign: 'center',
+    paddingHorizontal: 32,
   },
   dialogSubtitle: {
     fontSize: 12,
-    color: '#4B5563',
+    color: '#6B7280',
     textAlign: 'center',
-    lineHeight: 18,
   },
   formGap: {
-    gap: 8,
-    marginTop: 4,
-  },
-  fieldLabelRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
     gap: 5,
-    marginTop: 2,
+    marginTop: 4,
   },
   fieldLabel: {
     fontSize: 12,
     fontWeight: '600',
     color: '#374151',
+    marginTop: 2,
   },
   optional: {
     fontWeight: '400',
     color: '#9CA3AF',
   },
   input: {
-    minHeight: 46,
+    minHeight: 42,
     backgroundColor: '#F8FAFC',
     borderWidth: 1,
     borderColor: '#E2E8F0',
-    borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
     fontSize: 14,
     color: '#1F2937',
   },
@@ -502,7 +396,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 2,
   },
   genBtn: {
     flexDirection: 'row',
@@ -510,7 +403,7 @@ const styles = StyleSheet.create({
     gap: 4,
     backgroundColor: '#EFF6FF',
     paddingHorizontal: 9,
-    paddingVertical: 4,
+    paddingVertical: 3,
     borderRadius: 999,
   },
   genBtnText: {
@@ -519,7 +412,6 @@ const styles = StyleSheet.create({
     color: '#2563EB',
   },
   passWrap: {
-    position: 'relative',
     justifyContent: 'center',
   },
   passInput: {
@@ -527,7 +419,7 @@ const styles = StyleSheet.create({
   },
   eyeBtn: {
     position: 'absolute',
-    right: 12,
+    right: 10,
     padding: 4,
   },
   errorBanner: {
@@ -537,8 +429,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#FEF2F2',
     borderWidth: 1,
     borderColor: '#FECACA',
-    borderRadius: 12,
-    padding: 10,
+    borderRadius: 10,
+    padding: 8,
   },
   errorBannerText: {
     flex: 1,
@@ -549,11 +441,11 @@ const styles = StyleSheet.create({
   dialogActions: {
     flexDirection: 'row',
     gap: 10,
-    marginTop: 4,
+    marginTop: 6,
   },
   secondaryBtn: {
     flex: 1,
-    minHeight: 46,
+    minHeight: 42,
     borderRadius: 999,
     borderWidth: 1,
     borderColor: '#D1D5DB',
@@ -567,7 +459,7 @@ const styles = StyleSheet.create({
   },
   primaryBtn: {
     flex: 1.4,
-    minHeight: 46,
+    minHeight: 42,
     borderRadius: 999,
     backgroundColor: '#2563EB',
     flexDirection: 'row',
@@ -576,70 +468,6 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   primaryBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#FFFFFF',
-  },
-  credBox: {
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 8,
-  },
-  credRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  credLabelWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  credLabel: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#64748B',
-  },
-  credValue: {
-    fontSize: 14,
-    fontWeight: '800',
-    color: '#0F172A',
-    flexShrink: 1,
-    textAlign: 'right',
-  },
-  credDivider: {
-    height: 1,
-    backgroundColor: '#E2E8F0',
-  },
-  shareBtn: {
-    minHeight: 46,
-    borderRadius: 999,
-    backgroundColor: '#EFF6FF',
-    borderWidth: 1,
-    borderColor: '#BFDBFE',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  shareBtnText: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: '#2563EB',
-  },
-  proceedBtn: {
-    minHeight: 46,
-    borderRadius: 999,
-    backgroundColor: '#2563EB',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  proceedBtnText: {
     fontSize: 14,
     fontWeight: '700',
     color: '#FFFFFF',

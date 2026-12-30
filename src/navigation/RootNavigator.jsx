@@ -18,6 +18,7 @@ import CheckoutScreen from '@/screens/CheckoutScreen';
 import OrderDetailScreen from '@/screens/OrderDetailScreen';
 import CatalogScreen from '@/screens/CatalogScreen';
 import ContactScreen from '@/screens/ContactScreen';
+import LegalScreen from '@/screens/LegalScreen';
 import AdminScreen from '@/screens/AdminScreen';
 
 const Stack = createNativeStackNavigator();
@@ -40,8 +41,7 @@ export default function RootNavigator() {
           animation: 'fade',
         }}
       >
-        {/* Transparent so the floating capsule sits over the hero */}
-        <Stack.Screen name="Home" component={HomeScreen} options={{ headerTransparent: true }} />
+        <Stack.Screen name="Home" component={HomeScreen} />
         <Stack.Screen name="Catalog" component={CatalogScreen} />
         <Stack.Screen name="Cart" component={CartScreen} />
         <Stack.Screen name="Profile" component={ProfileScreen} />
@@ -56,6 +56,7 @@ export default function RootNavigator() {
         <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} options={{ title: 'Reset password' }} />
         <Stack.Screen name="Checkout" component={CheckoutScreen} options={{ title: 'Checkout' }} />
         <Stack.Screen name="OrderDetail" component={OrderDetailScreen} options={{ title: 'Order' }} />
+        <Stack.Screen name="Legal" component={LegalScreen} options={{ title: 'Legal & Privacy' }} />
         <Stack.Screen name="Admin" component={AdminScreen} options={{ headerShown: false }} />
       </Stack.Group>
     </Stack.Navigator>

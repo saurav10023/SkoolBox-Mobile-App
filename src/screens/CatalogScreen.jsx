@@ -1,8 +1,10 @@
-// src/screens/CatalogScreen.jsx  (React Query + MMKV cache + Size / Price / In-Stock / Sort filters)
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+// src/screens/CatalogScreen.jsx  (React Query + MMKV cache + virtualized FlatList grid)
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  FlatList,
   KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -70,7 +72,7 @@ export default function CatalogScreen() {
   const cols = screenW >= 1024 ? 4 : screenW >= 700 ? 3 : 2;
   const cardW = Math.floor((screenW - H_PADDING * 2 - GAP * (cols - 1)) / cols);
 
-  const scrollRef = useRef(null);
+  const listRef = useRef(null);
 
   const usesFilterEndpoint =
     !!searchTerm ||
@@ -81,7 +83,10 @@ export default function CatalogScreen() {
     sortBy !== 'newest';
 
   const defaultCacheKey = !usesFilterEndpoint ? `products:catalog:${activeCategory}` : null;
-  const cachedEntry = defaultCacheKey ? storage.getCachedQuery(defaultCacheKey) : undefined;
+  const cachedEntry = useMemo(
+    () => (defaultCacheKey ? storage.getCachedQuery(defaultCacheKey) : undefined),
+    [defaultCacheKey],
+  );
 
   const query = useQuery({
     queryKey: [
@@ -141,6 +146,11 @@ export default function CatalogScreen() {
     }, [query.refetch]),
   );
 
+  // Reset scroll offset when category or search query changes
+  useEffect(() => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [activeCategory, searchTerm]);
+
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     setManualError('');
@@ -166,51 +176,59 @@ export default function CatalogScreen() {
     return Array.from(found).slice(0, 14);
   }, [products]);
 
-  const openFilterSheet = () => {
+  const openFilterSheet = useCallback(() => {
     setDraftSize(sizeFilter);
     setDraftMinPrice(minPrice);
     setDraftMaxPrice(maxPrice);
     setDraftInStock(inStockOnly);
     setDraftSort(sortBy);
     setShowFilters(true);
-  };
+  }, [sizeFilter, minPrice, maxPrice, inStockOnly, sortBy]);
 
-  const applyFilters = () => {
+  const applyFilters = useCallback(() => {
+    let min = draftMinPrice.replace(/\D/g, '');
+    let max = draftMaxPrice.replace(/\D/g, '');
+    if (min && max && Number(min) > Number(max)) {
+      [min, max] = [max, min];
+    }
     setSizeFilter(draftSize.trim());
-    setMinPrice(draftMinPrice.replace(/\D/g, ''));
-    setMaxPrice(draftMaxPrice.replace(/\D/g, ''));
+    setMinPrice(min);
+    setMaxPrice(max);
     setInStockOnly(draftInStock);
     setSortBy(draftSort);
     setManualError('');
     setShowFilters(false);
-  };
+  }, [draftSize, draftMinPrice, draftMaxPrice, draftInStock, draftSort]);
 
-  const resetDraftFilters = () => {
+  const resetDraftFilters = useCallback(() => {
     setDraftSize('');
     setDraftMinPrice('');
     setDraftMaxPrice('');
     setDraftInStock(false);
     setDraftSort('newest');
-  };
+  }, []);
 
-  const cycleSort = () => {
+  const cycleSort = useCallback(() => {
     const idx = SORT_OPTIONS.findIndex(o => o.id === sortBy);
     const next = SORT_OPTIONS[(idx + 1) % SORT_OPTIONS.length];
     setSortBy(next.id);
     setManualError('');
-  };
+  }, [sortBy]);
 
-  const handleCategoryChange = category => {
-    setManualError('');
-    navigation.setParams({ category: category === 'all' ? undefined : category });
-  };
+  const handleCategoryChange = useCallback(
+    category => {
+      setManualError('');
+      navigation.setParams({ category: category === 'all' ? undefined : category });
+    },
+    [navigation],
+  );
 
-  const clearSearch = () => {
+  const clearSearch = useCallback(() => {
     setManualError('');
     navigation.setParams({ search: undefined });
-  };
+  }, [navigation]);
 
-  const clearAllFilters = () => {
+  const clearAllFilters = useCallback(() => {
     setManualError('');
     setSizeFilter('');
     setMinPrice('');
@@ -218,7 +236,11 @@ export default function CatalogScreen() {
     setInStockOnly(false);
     setSortBy('newest');
     navigation.setParams({ category: undefined, search: undefined });
-  };
+  }, [navigation]);
+
+  const scrollToTop = useCallback(() => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: true });
+  }, []);
 
   const extraFilterCount = [
     sizeFilter.trim(),
@@ -235,12 +257,282 @@ export default function CatalogScreen() {
       ? 'All products'
       : activeCategory.charAt(0).toUpperCase() + activeCategory.slice(1);
 
+  const skeletonItems = useMemo(
+    () => Array.from({ length: cols * 3 }, (_, i) => ({ _skeletonId: i })),
+    [cols],
+  );
+
+  const listData = loading ? skeletonItems : error && products.length === 0 ? EMPTY_LIST : products;
+
+  const renderItem = useCallback(
+    ({ item }) => {
+      if (item._skeletonId !== undefined) {
+        return <SkeletonCard width={cardW} />;
+      }
+      return <ProductCard product={item} width={cardW} showSetBadge />;
+    },
+    [cardW],
+  );
+
+  const keyExtractor = useCallback(
+    (item, idx) => (item._skeletonId !== undefined ? `skel-${item._skeletonId}` : item._id || String(idx)),
+    [],
+  );
+
+  const listHeader = useMemo(
+    () => (
+      <View style={styles.headerWrap}>
+        {/* ── Header ── */}
+        <View style={styles.titleRow}>
+          <Text style={styles.pageTitle} numberOfLines={2}>
+            {title}
+          </Text>
+          <Text style={styles.countText}>
+            {loading ? 'Loading…' : `${products.length} item${products.length !== 1 ? 's' : ''}`}
+          </Text>
+        </View>
+
+        {/* ── Category chips ── */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.chipsScroll}
+          contentContainerStyle={styles.chipsRow}
+        >
+          {CATEGORIES.map(cat => {
+            const active = activeCategory === cat;
+            return (
+              <Pressable
+                key={cat}
+                onPress={() => handleCategoryChange(cat)}
+                accessibilityRole="button"
+                accessibilityState={{ selected: active }}
+                style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && styles.pressed]}
+              >
+                <Text style={[styles.chipText, active && styles.chipTextActive]}>{cat}</Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+
+        {/* ── Quick Sort / Stock / Filter bar ── */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.chipsScroll}
+          contentContainerStyle={styles.chipsRow}
+        >
+          <Pressable
+            onPress={openFilterSheet}
+            accessibilityRole="button"
+            accessibilityLabel="Open filters"
+            style={({ pressed }) => [
+              styles.toolPill,
+              extraFilterCount > 0 && styles.toolPillActive,
+              pressed && styles.pressed,
+            ]}
+          >
+            <SlidersHorizontal
+              size={14}
+              color={extraFilterCount > 0 ? '#FFFFFF' : '#374151'}
+              strokeWidth={2}
+            />
+            <Text style={[styles.toolText, extraFilterCount > 0 && styles.toolTextActive]}>
+              Filters{extraFilterCount > 0 ? ` (${extraFilterCount})` : ''}
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => {
+              setManualError('');
+              setInStockOnly(s => !s);
+            }}
+            accessibilityRole="button"
+            accessibilityState={{ selected: inStockOnly }}
+            style={({ pressed }) => [
+              styles.toolPill,
+              inStockOnly && styles.toolPillSoft,
+              pressed && styles.pressed,
+            ]}
+          >
+            {inStockOnly && <Check size={13} color={BLUE} strokeWidth={2.5} />}
+            <Text style={[styles.toolText, inStockOnly && styles.toolTextSoft]}>
+              In stock only
+            </Text>
+          </Pressable>
+
+          <Pressable
+            onPress={cycleSort}
+            accessibilityRole="button"
+            accessibilityLabel={`Sort by ${activeSortLabel}`}
+            style={({ pressed }) => [
+              styles.toolPill,
+              sortBy !== 'newest' && styles.toolPillSoft,
+              pressed && styles.pressed,
+            ]}
+          >
+            <ArrowUpDown
+              size={13}
+              color={sortBy !== 'newest' ? BLUE : '#374151'}
+              strokeWidth={2}
+            />
+            <Text style={[styles.toolText, sortBy !== 'newest' && styles.toolTextSoft]}>
+              {activeSortLabel}
+            </Text>
+          </Pressable>
+        </ScrollView>
+
+        {/* ── Active filter pills ── */}
+        {filtered && (
+          <View style={styles.activeRow}>
+            <View style={styles.activeTagsWrap}>
+              {!!searchTerm && (
+                <Pressable onPress={clearSearch} style={styles.filterTag} accessibilityLabel="Remove search">
+                  <Text style={styles.filterTagText} numberOfLines={1}>
+                    "{searchTerm}"
+                  </Text>
+                  <X size={13} color={BLUE} />
+                </Pressable>
+              )}
+              {!!sizeFilter.trim() && (
+                <Pressable
+                  onPress={() => setSizeFilter('')}
+                  style={styles.filterTag}
+                  accessibilityLabel="Remove size filter"
+                >
+                  <Text style={styles.filterTagText}>Size {sizeFilter.trim()}</Text>
+                  <X size={13} color={BLUE} />
+                </Pressable>
+              )}
+              {!!(minPrice.trim() || maxPrice.trim()) && (
+                <Pressable
+                  onPress={() => {
+                    setMinPrice('');
+                    setMaxPrice('');
+                  }}
+                  style={styles.filterTag}
+                  accessibilityLabel="Remove price filter"
+                >
+                  <Text style={styles.filterTagText}>
+                    {minPrice.trim() && maxPrice.trim()
+                      ? `₹${minPrice.trim()}–₹${maxPrice.trim()}`
+                      : minPrice.trim()
+                        ? `From ₹${minPrice.trim()}`
+                        : `Up to ₹${maxPrice.trim()}`}
+                  </Text>
+                  <X size={13} color={BLUE} />
+                </Pressable>
+              )}
+              {inStockOnly && (
+                <Pressable
+                  onPress={() => setInStockOnly(false)}
+                  style={styles.filterTag}
+                  accessibilityLabel="Remove in-stock filter"
+                >
+                  <Text style={styles.filterTagText}>In stock</Text>
+                  <X size={13} color={BLUE} />
+                </Pressable>
+              )}
+              {sortBy !== 'newest' && (
+                <Pressable
+                  onPress={() => setSortBy('newest')}
+                  style={styles.filterTag}
+                  accessibilityLabel="Reset sort order"
+                >
+                  <Text style={styles.filterTagText}>{activeSortLabel}</Text>
+                  <X size={13} color={BLUE} />
+                </Pressable>
+              )}
+            </View>
+            <Pressable onPress={clearAllFilters} hitSlop={12}>
+              <Text style={styles.link}>Clear all</Text>
+            </Pressable>
+          </View>
+        )}
+
+        {/* ── Error ── */}
+        {!!error && (
+          <View style={styles.errorBanner} accessibilityRole="alert">
+            <AlertCircle size={16} color="#DC2626" />
+            <Text style={styles.errorText}>{error}</Text>
+            {!loading && (
+              <Pressable onPress={handleRefresh} style={styles.retryBtn}>
+                <Text style={styles.retryText}>Retry</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
+      </View>
+    ),
+    [
+      title,
+      loading,
+      products.length,
+      activeCategory,
+      handleCategoryChange,
+      openFilterSheet,
+      extraFilterCount,
+      inStockOnly,
+      cycleSort,
+      activeSortLabel,
+      sortBy,
+      filtered,
+      searchTerm,
+      clearSearch,
+      sizeFilter,
+      minPrice,
+      maxPrice,
+      clearAllFilters,
+      error,
+      handleRefresh,
+    ],
+  );
+
+  const listEmpty = useMemo(() => {
+    if (loading || error) return null;
+    return (
+      <View style={styles.empty}>
+        <PackageX size={28} color="#9CA3AF" />
+        <Text style={styles.emptyText}>
+          No products found
+          {searchTerm ? ` for "${searchTerm}"` : ''}
+          {activeCategory !== 'all' ? ` in "${activeCategory}"` : ''}
+          {sizeFilter.trim() ? ` in size "${sizeFilter.trim()}"` : ''}
+        </Text>
+        {filtered && (
+          <Pressable onPress={clearAllFilters} hitSlop={12}>
+            <Text style={styles.link}>View all products</Text>
+          </Pressable>
+        )}
+      </View>
+    );
+  }, [loading, error, searchTerm, activeCategory, sizeFilter, filtered, clearAllFilters]);
+
+  const listFooter = useMemo(
+    () => <Footer variant="compact" onBackToTop={scrollToTop} />,
+    [scrollToTop],
+  );
+
   return (
     <View style={styles.page}>
-      <ScrollView
-        ref={scrollRef}
+      <FlatList
+        ref={listRef}
+        key={`catalog-${cols}`}
+        data={listData}
+        renderItem={renderItem}
+        keyExtractor={keyExtractor}
+        numColumns={cols}
+        columnWrapperStyle={cols > 1 ? styles.columnWrapper : undefined}
+        ListHeaderComponent={listHeader}
+        ListEmptyComponent={listEmpty}
+        ListFooterComponent={listFooter}
+        ListFooterComponentStyle={styles.footerWrap}
         contentContainerStyle={styles.scrollOuter}
         showsVerticalScrollIndicator={false}
+        initialNumToRender={8}
+        maxToRenderPerBatch={8}
+        windowSize={5}
+        removeClippedSubviews={Platform.OS === 'android'}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -249,321 +541,129 @@ export default function CatalogScreen() {
             tintColor={BLUE}
           />
         }
-      >
-        <View style={styles.scrollContent}>
-          {/* ── Header ── */}
-          <View style={styles.titleRow}>
-            <Text style={styles.pageTitle} numberOfLines={2}>
-              {title}
-            </Text>
-            <Text style={styles.countText}>
-              {loading ? 'Loading…' : `${products.length} item${products.length !== 1 ? 's' : ''}`}
-            </Text>
-          </View>
+      />
 
-          {/* ── Category chips ── */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.chipsScroll}
-            contentContainerStyle={styles.chipsRow}
-          >
-            {CATEGORIES.map(cat => {
-              const active = activeCategory === cat;
-              return (
+      {/* ── Filters & Sort Modal (lazy-mounted) ── */}
+      {showFilters && (
+        <Modal
+          visible
+          transparent
+          animationType="slide"
+          statusBarTranslucent
+          onRequestClose={() => setShowFilters(false)}
+        >
+          <KeyboardAvoidingView behavior="padding" style={styles.modalBackdrop}>
+            <View style={[styles.modalSheet, { marginTop: insets.top + 16 }]}>
+              <View style={styles.modalHeader}>
+                <View style={styles.modalTitleRow}>
+                  <Filter size={15} color={BLUE} />
+                  <Text style={styles.modalTitle}>Filter & sort</Text>
+                </View>
+                <Pressable onPress={() => setShowFilters(false)} hitSlop={14} accessibilityLabel="Close filters">
+                  <X size={18} color="#6B7280" />
+                </Pressable>
+              </View>
+
+              <ScrollView contentContainerStyle={styles.modalBody} keyboardShouldPersistTaps="handled">
+                <Text style={styles.filterLabel}>Sort by</Text>
+                <View style={styles.optionsWrap}>
+                  {SORT_OPTIONS.map(opt => {
+                    const active = draftSort === opt.id;
+                    return (
+                      <Pressable
+                        key={opt.id}
+                        onPress={() => setDraftSort(opt.id)}
+                        style={[styles.optionBtn, active && styles.optionBtnActive]}
+                      >
+                        <Text style={[styles.optionText, active && styles.optionTextActive]}>
+                          {opt.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                <Text style={styles.filterLabel}>Availability</Text>
                 <Pressable
-                  key={cat}
-                  onPress={() => handleCategoryChange(cat)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  style={({ pressed }) => [styles.chip, active && styles.chipActive, pressed && styles.pressed]}
+                  onPress={() => setDraftInStock(s => !s)}
+                  accessibilityRole="checkbox"
+                  accessibilityState={{ checked: draftInStock }}
+                  style={styles.stockToggleRow}
                 >
-                  <Text style={[styles.chipText, active && styles.chipTextActive]}>{cat}</Text>
+                  <View style={[styles.checkbox, draftInStock && styles.checkboxActive]}>
+                    {draftInStock && <Check size={12} color="#FFFFFF" strokeWidth={2.5} />}
+                  </View>
+                  <Text style={styles.stockToggleText}>Show in-stock items only</Text>
                 </Pressable>
-              );
-            })}
-          </ScrollView>
 
-          {/* ── Quick Sort / Stock / Filter bar ── */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            style={styles.chipsScroll}
-            contentContainerStyle={styles.chipsRow}
-          >
-            <Pressable
-              onPress={openFilterSheet}
-              accessibilityRole="button"
-              accessibilityLabel="Open filters"
-              style={({ pressed }) => [
-                styles.toolPill,
-                extraFilterCount > 0 && styles.toolPillActive,
-                pressed && styles.pressed,
-              ]}
-            >
-              <SlidersHorizontal
-                size={14}
-                color={extraFilterCount > 0 ? '#FFFFFF' : '#374151'}
-                strokeWidth={2}
-              />
-              <Text style={[styles.toolText, extraFilterCount > 0 && styles.toolTextActive]}>
-                Filters{extraFilterCount > 0 ? ` (${extraFilterCount})` : ''}
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={() => {
-                setManualError('');
-                setInStockOnly(s => !s);
-              }}
-              accessibilityRole="button"
-              accessibilityState={{ selected: inStockOnly }}
-              style={({ pressed }) => [
-                styles.toolPill,
-                inStockOnly && styles.toolPillSoft,
-                pressed && styles.pressed,
-              ]}
-            >
-              {inStockOnly && <Check size={13} color={BLUE} strokeWidth={2.5} />}
-              <Text style={[styles.toolText, inStockOnly && styles.toolTextSoft]}>
-                In stock only
-              </Text>
-            </Pressable>
-
-            <Pressable
-              onPress={cycleSort}
-              accessibilityRole="button"
-              accessibilityLabel={`Sort by ${activeSortLabel}`}
-              style={({ pressed }) => [
-                styles.toolPill,
-                sortBy !== 'newest' && styles.toolPillSoft,
-                pressed && styles.pressed,
-              ]}
-            >
-              <ArrowUpDown
-                size={13}
-                color={sortBy !== 'newest' ? BLUE : '#374151'}
-                strokeWidth={2}
-              />
-              <Text style={[styles.toolText, sortBy !== 'newest' && styles.toolTextSoft]}>
-                {activeSortLabel}
-              </Text>
-            </Pressable>
-          </ScrollView>
-
-          {/* ── Active filter pills ── */}
-          {filtered && (
-            <View style={styles.activeRow}>
-              <View style={styles.activeTagsWrap}>
-                {!!searchTerm && (
-                  <Pressable onPress={clearSearch} style={styles.filterTag} accessibilityLabel="Remove search">
-                    <Text style={styles.filterTagText} numberOfLines={1}>
-                      "{searchTerm}"
-                    </Text>
-                    <X size={13} color={BLUE} />
-                  </Pressable>
-                )}
-                {!!sizeFilter.trim() && (
+                <Text style={styles.filterLabel}>Size</Text>
+                <View style={styles.optionsWrap}>
                   <Pressable
-                    onPress={() => setSizeFilter('')}
-                    style={styles.filterTag}
-                    accessibilityLabel="Remove size filter"
+                    onPress={() => setDraftSize('')}
+                    style={[styles.optionBtn, draftSize.trim() === '' && styles.optionBtnActive]}
                   >
-                    <Text style={styles.filterTagText}>Size {sizeFilter.trim()}</Text>
-                    <X size={13} color={BLUE} />
-                  </Pressable>
-                )}
-                {!!(minPrice.trim() || maxPrice.trim()) && (
-                  <Pressable
-                    onPress={() => {
-                      setMinPrice('');
-                      setMaxPrice('');
-                    }}
-                    style={styles.filterTag}
-                    accessibilityLabel="Remove price filter"
-                  >
-                    <Text style={styles.filterTagText}>
-                      {minPrice.trim() && maxPrice.trim()
-                        ? `₹${minPrice.trim()}–₹${maxPrice.trim()}`
-                        : minPrice.trim()
-                          ? `From ₹${minPrice.trim()}`
-                          : `Up to ₹${maxPrice.trim()}`}
+                    <Text style={[styles.optionText, draftSize.trim() === '' && styles.optionTextActive]}>
+                      Any size
                     </Text>
-                    <X size={13} color={BLUE} />
                   </Pressable>
-                )}
-              </View>
-              <Pressable onPress={clearAllFilters} hitSlop={12}>
-                <Text style={styles.link}>Clear all</Text>
-              </Pressable>
-            </View>
-          )}
+                  {sizeSuggestions.map(sz => {
+                    const active = draftSize.trim() === sz;
+                    return (
+                      <Pressable
+                        key={sz}
+                        onPress={() => setDraftSize(active ? '' : sz)}
+                        style={[styles.optionBtn, active && styles.optionBtnActive]}
+                      >
+                        <Text style={[styles.optionText, active && styles.optionTextActive]}>{sz}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+                <TextInput
+                  value={draftSize}
+                  onChangeText={setDraftSize}
+                  placeholder="Or type exact size (e.g. M, 10, Free)"
+                  placeholderTextColor="#9CA3AF"
+                  style={styles.input}
+                />
 
-          {/* ── Error ── */}
-          {!!error && (
-            <View style={styles.errorBanner} accessibilityRole="alert">
-              <AlertCircle size={16} color="#DC2626" />
-              <Text style={styles.errorText}>{error}</Text>
-              {!loading && (
-                <Pressable onPress={handleRefresh} style={styles.retryBtn}>
-                  <Text style={styles.retryText}>Retry</Text>
+                <Text style={styles.filterLabel}>Price range (₹)</Text>
+                <View style={styles.priceRow}>
+                  <View style={styles.flex1}>
+                    <TextInput
+                      value={draftMinPrice}
+                      onChangeText={t => setDraftMinPrice(t.replace(/\D/g, ''))}
+                      keyboardType="number-pad"
+                      placeholder="Min ₹"
+                      placeholderTextColor="#9CA3AF"
+                      style={styles.input}
+                    />
+                  </View>
+                  <View style={styles.flex1}>
+                    <TextInput
+                      value={draftMaxPrice}
+                      onChangeText={t => setDraftMaxPrice(t.replace(/\D/g, ''))}
+                      keyboardType="number-pad"
+                      placeholder="Max ₹"
+                      placeholderTextColor="#9CA3AF"
+                      style={styles.input}
+                    />
+                  </View>
+                </View>
+              </ScrollView>
+
+              <View style={[styles.modalFooter, { paddingBottom: Math.max(insets.bottom, 12) + 12 }]}>
+                <Pressable onPress={resetDraftFilters} style={styles.modalClearBtn}>
+                  <Text style={styles.modalClearText}>Reset</Text>
                 </Pressable>
-              )}
-            </View>
-          )}
-
-          {/* ── Grid ── */}
-          <View style={styles.grid}>
-            {loading ? (
-              Array.from({ length: cols * 3 }).map((_, i) => <SkeletonCard key={i} width={cardW} />)
-            ) : products.length === 0 && !error ? (
-              <View style={styles.empty}>
-                <PackageX size={28} color="#9CA3AF" />
-                <Text style={styles.emptyText}>
-                  No products found
-                  {searchTerm ? ` for "${searchTerm}"` : ''}
-                  {activeCategory !== 'all' ? ` in "${activeCategory}"` : ''}
-                  {sizeFilter.trim() ? ` in size "${sizeFilter.trim()}"` : ''}
-                </Text>
-                {filtered && (
-                  <Pressable onPress={clearAllFilters} hitSlop={12}>
-                    <Text style={styles.link}>View all products</Text>
-                  </Pressable>
-                )}
-              </View>
-            ) : (
-              products.map((product, i) => (
-                <ProductCard key={product._id} product={product} index={i % 10} width={cardW} showSetBadge />
-              ))
-            )}
-          </View>
-        </View>
-
-        <Footer
-          variant="compact"
-          onBackToTop={() => scrollRef.current?.scrollTo({ y: 0, animated: true })}
-        />
-      </ScrollView>
-
-      {/* ── Filters & Sort Modal ── */}
-      <Modal
-        visible={showFilters}
-        transparent
-        animationType="slide"
-        statusBarTranslucent
-        onRequestClose={() => setShowFilters(false)}
-      >
-        <KeyboardAvoidingView behavior="padding" style={styles.modalBackdrop}>
-          <View style={[styles.modalSheet, { marginTop: insets.top + 16 }]}>
-            <View style={styles.modalHeader}>
-              <View style={styles.modalTitleRow}>
-                <Filter size={15} color={BLUE} />
-                <Text style={styles.modalTitle}>Filter & sort</Text>
-              </View>
-              <Pressable onPress={() => setShowFilters(false)} hitSlop={14} accessibilityLabel="Close filters">
-                <X size={18} color="#6B7280" />
-              </Pressable>
-            </View>
-
-            <ScrollView contentContainerStyle={styles.modalBody} keyboardShouldPersistTaps="handled">
-              <Text style={styles.filterLabel}>Sort by</Text>
-              <View style={styles.optionsWrap}>
-                {SORT_OPTIONS.map(opt => {
-                  const active = draftSort === opt.id;
-                  return (
-                    <Pressable
-                      key={opt.id}
-                      onPress={() => setDraftSort(opt.id)}
-                      style={[styles.optionBtn, active && styles.optionBtnActive]}
-                    >
-                      <Text style={[styles.optionText, active && styles.optionTextActive]}>
-                        {opt.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              <Text style={styles.filterLabel}>Availability</Text>
-              <Pressable
-                onPress={() => setDraftInStock(s => !s)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: draftInStock }}
-                style={styles.stockToggleRow}
-              >
-                <View style={[styles.checkbox, draftInStock && styles.checkboxActive]}>
-                  {draftInStock && <Check size={12} color="#FFFFFF" strokeWidth={2.5} />}
-                </View>
-                <Text style={styles.stockToggleText}>Show in-stock items only</Text>
-              </Pressable>
-
-              <Text style={styles.filterLabel}>Size</Text>
-              <View style={styles.optionsWrap}>
-                <Pressable
-                  onPress={() => setDraftSize('')}
-                  style={[styles.optionBtn, draftSize.trim() === '' && styles.optionBtnActive]}
-                >
-                  <Text style={[styles.optionText, draftSize.trim() === '' && styles.optionTextActive]}>
-                    Any size
-                  </Text>
+                <Pressable onPress={applyFilters} style={styles.modalApplyBtn}>
+                  <Text style={styles.modalApplyText}>Apply</Text>
                 </Pressable>
-                {sizeSuggestions.map(sz => {
-                  const active = draftSize.trim() === sz;
-                  return (
-                    <Pressable
-                      key={sz}
-                      onPress={() => setDraftSize(active ? '' : sz)}
-                      style={[styles.optionBtn, active && styles.optionBtnActive]}
-                    >
-                      <Text style={[styles.optionText, active && styles.optionTextActive]}>{sz}</Text>
-                    </Pressable>
-                  );
-                })}
               </View>
-              <TextInput
-                value={draftSize}
-                onChangeText={setDraftSize}
-                placeholder="Or type exact size (e.g. M, 10, Free)"
-                placeholderTextColor="#9CA3AF"
-                style={styles.input}
-              />
-
-              <Text style={styles.filterLabel}>Price range (₹)</Text>
-              <View style={styles.priceRow}>
-                <View style={styles.flex1}>
-                  <TextInput
-                    value={draftMinPrice}
-                    onChangeText={t => setDraftMinPrice(t.replace(/\D/g, ''))}
-                    keyboardType="number-pad"
-                    placeholder="Min ₹"
-                    placeholderTextColor="#9CA3AF"
-                    style={styles.input}
-                  />
-                </View>
-                <View style={styles.flex1}>
-                  <TextInput
-                    value={draftMaxPrice}
-                    onChangeText={t => setDraftMaxPrice(t.replace(/\D/g, ''))}
-                    keyboardType="number-pad"
-                    placeholder="Max ₹"
-                    placeholderTextColor="#9CA3AF"
-                    style={styles.input}
-                  />
-                </View>
-              </View>
-            </ScrollView>
-
-            <View style={[styles.modalFooter, { paddingBottom: Math.max(insets.bottom, 12) + 12 }]}>
-              <Pressable onPress={resetDraftFilters} style={styles.modalClearBtn}>
-                <Text style={styles.modalClearText}>Reset</Text>
-              </Pressable>
-              <Pressable onPress={applyFilters} style={styles.modalApplyBtn}>
-                <Text style={styles.modalApplyText}>Apply</Text>
-              </Pressable>
             </View>
-          </View>
-        </KeyboardAvoidingView>
-      </Modal>
+          </KeyboardAvoidingView>
+        </Modal>
+      )}
     </View>
   );
 }
@@ -572,7 +672,9 @@ const styles = StyleSheet.create({
   flex1: { flex: 1 },
   page: { flex: 1, backgroundColor: '#F8FAFC' },
   scrollOuter: { flexGrow: 1 },
-  scrollContent: { flex: 1, padding: H_PADDING, gap: GAP },
+  headerWrap: { padding: H_PADDING, gap: GAP },
+  columnWrapper: { paddingHorizontal: H_PADDING, gap: GAP, marginBottom: GAP },
+  footerWrap: { marginTop: 'auto' },
   pressed: { opacity: 0.8, transform: [{ scale: 0.97 }] },
 
   titleRow: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 12 },
@@ -637,8 +739,7 @@ const styles = StyleSheet.create({
   retryBtn: { paddingHorizontal: 4 },
   retryText: { fontSize: 13, fontWeight: '700', color: '#DC2626' },
 
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP },
-  empty: { width: '100%', alignItems: 'center', paddingVertical: 48, gap: 10 },
+  empty: { width: '100%', alignItems: 'center', paddingVertical: 48, paddingHorizontal: H_PADDING, gap: 10 },
   emptyText: { fontSize: 13, color: '#6B7280', textAlign: 'center' },
 
   modalBackdrop: { flex: 1, backgroundColor: 'rgba(17,24,39,0.45)', justifyContent: 'flex-end' },

@@ -7,9 +7,9 @@ import React, {
   useState,
 } from 'react';
 import {
-  AccessibilityInfo,
   ActivityIndicator,
   Animated,
+  Easing,
   Keyboard,
   KeyboardAvoidingView,
   Pressable,
@@ -35,6 +35,8 @@ import {
 import API from '@/api/axios';
 import { useAdmin } from '@/context/AdminContext';
 import { useAuth } from '@/context/AuthContext';
+import useReduceMotion from '@/hooks/useReduceMotion';
+import Pulse from '@/components/Pulse';
 import { TABS } from '@/Admin/constants';
 import Overview from '@/Admin/Overview';
 import Orders from '@/Admin/Orders';
@@ -65,25 +67,6 @@ const STAT_ENDPOINTS = [
   ['totalRevenue', '/api/v1/admin/get-total-revenue'],
   ['pendingOrders', '/api/v1/admin/get-pending-orders-count'],
 ];
-
-function useReduceMotionRef() {
-  const ref = useRef(false);
-
-  useEffect(() => {
-    AccessibilityInfo.isReduceMotionEnabled().then((value) => {
-      ref.current = value;
-    });
-    const sub = AccessibilityInfo.addEventListener(
-      'reduceMotionChanged',
-      (value) => {
-        ref.current = value;
-      },
-    );
-    return () => sub.remove();
-  }, []);
-
-  return ref;
-}
 
 function IconButton({ label, onPress, disabled, children }) {
   return (
@@ -167,20 +150,21 @@ function Dashboard({ stats, pendingCount, updatedAt, onOpen }) {
   return (
     <View style={styles.dashboard}>
       <View style={styles.revenueCard}>
-        <View style={[styles.iconCircle, styles.iconCircleLarge]}>
-          <IndianRupee size={22} color={COLORS.primary} />
+        <View style={styles.iconCircle}>
+          <IndianRupee size={19} color={COLORS.primary} />
         </View>
         <View style={styles.flex1}>
-          <Text style={styles.cardLabel}>Total revenue</Text>
+          <View style={styles.revenueTopRow}>
+            <Text style={styles.cardLabel}>Total revenue</Text>
+            {updatedAt && (
+              <Text style={styles.updatedPill}>
+                Updated {updatedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              </Text>
+            )}
+          </View>
           <Text style={styles.revenueValue} numberOfLines={1} adjustsFontSizeToFit>
             {stats.totalRevenue == null ? '—' : `₹${formatNumber(stats.totalRevenue)}`}
           </Text>
-          {updatedAt && (
-            <Text style={styles.cardLabel}>
-              Updated{' '}
-              {updatedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-            </Text>
-          )}
         </View>
       </View>
 
@@ -189,8 +173,8 @@ function Dashboard({ stats, pendingCount, updatedAt, onOpen }) {
         accessibilityRole="button"
         style={({ pressed }) => [styles.pendingCard, pressed && styles.pressed]}
       >
-        <View style={[styles.iconCircle, styles.iconCircleLarge]}>
-          <Clock size={22} color={COLORS.primary} />
+        <View style={styles.pendingIconCircle}>
+          <Clock size={19} color={COLORS.surface} />
         </View>
         <View style={styles.flex1}>
           <Text style={styles.pendingTitle}>
@@ -201,10 +185,10 @@ function Dashboard({ stats, pendingCount, updatedAt, onOpen }) {
               : 'No pending orders'}
           </Text>
           <Text style={styles.pendingHint}>
-            {pendingCount > 0 ? 'Tap to review' : 'Tap to see all orders'}
+            {pendingCount > 0 ? 'Tap to review & process' : 'Tap to view all orders'}
           </Text>
         </View>
-        <ChevronRight size={20} color={COLORS.surface} />
+        <ChevronRight size={18} color={COLORS.surface} />
       </Pressable>
 
       <View style={styles.tiles}>
@@ -216,61 +200,39 @@ function Dashboard({ stats, pendingCount, updatedAt, onOpen }) {
             accessibilityLabel={`${label}, ${formatNumber(value)}`}
             style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
           >
-            <View style={styles.iconCircle}>
-              <Icon size={18} color={COLORS.primary} />
+            <View style={styles.tileHead}>
+              <View style={styles.iconCircleSm}>
+                <Icon size={15} color={COLORS.primary} />
+              </View>
+              <Text style={styles.cardLabel} numberOfLines={1}>
+                {label}
+              </Text>
             </View>
             <Text style={styles.tileValue} numberOfLines={1} adjustsFontSizeToFit>
               {formatNumber(value)}
             </Text>
-            <Text style={styles.cardLabel} numberOfLines={1}>
-              {label}
-            </Text>
           </Pressable>
         ))}
       </View>
-
     </View>
   );
 }
 
 function StatsSkeleton() {
-  const pulse = useRef(new Animated.Value(1)).current;
-  const reduceMotionRef = useReduceMotionRef();
-
-  useEffect(() => {
-    let loop;
-    let cancelled = false;
-    AccessibilityInfo.isReduceMotionEnabled().then((reduce) => {
-      if (cancelled || reduce || reduceMotionRef.current) return;
-      const step = (toValue) =>
-        Animated.timing(pulse, {
-          toValue,
-          duration: 700,
-          useNativeDriver: true,
-        });
-      loop = Animated.loop(Animated.sequence([step(0.45), step(1)]));
-      loop.start();
-    });
-    return () => {
-      cancelled = true;
-      loop?.stop();
-    };
-  }, [pulse, reduceMotionRef]);
-
   return (
-    <Animated.View
-      style={[styles.dashboard, { opacity: pulse }]}
+    <View
+      style={styles.dashboard}
       accessible
       accessibilityLabel="Loading dashboard"
     >
-      <View style={[styles.skeleton, { height: 100 }]} />
-      <View style={[styles.skeleton, { height: 80 }]} />
+      <Pulse style={[styles.skeleton, { height: 100 }]} />
+      <Pulse style={[styles.skeleton, { height: 80 }]} />
       <View style={styles.tiles}>
         {[0, 1, 2].map((i) => (
-          <View key={i} style={[styles.skeleton, styles.flex1, { height: 112 }]} />
+          <Pulse key={i} style={[styles.skeleton, styles.flex1, { height: 112 }]} />
         ))}
       </View>
-    </Animated.View>
+    </View>
   );
 }
 
@@ -345,7 +307,7 @@ export default function AdminScreen() {
 function AdminDashboard({ user, requestedTab }) {
   const navigation = useNavigation();
   const insets = useSafeAreaInsets();
-  const reduceMotionRef = useReduceMotionRef();
+  const reduceMotion = useReduceMotion();
   const { tabBadges, syncTabBadge } = useAdmin();
 
   const [activeTab, setActiveTab] = useState(() =>
@@ -425,20 +387,22 @@ function AdminDashboard({ user, requestedTab }) {
     };
   }, []);
 
-  // Each tab opens at the top and fades up 16 px
+  // Each tab opens at the top with a crisp fade-up
   useLayoutEffect(() => {
     contentRef.current?.scrollTo({ y: 0, animated: false });
-    if (reduceMotionRef.current) {
+    if (reduceMotion) {
       enter.setValue(1);
       return;
     }
     enter.setValue(0);
     Animated.timing(enter, {
       toValue: 1,
-      duration: 600,
+      duration: 180,
+      easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
+      isInteraction: false,
     }).start();
-  }, [activeTab, enter, reduceMotionRef]);
+  }, [activeTab, enter, reduceMotion]);
 
   const showToast = useCallback((msg, type = 'success') => {
     setToast({ msg, type });
@@ -454,7 +418,7 @@ function AdminDashboard({ user, requestedTab }) {
 
   const translateY = enter.interpolate({
     inputRange: [0, 1],
-    outputRange: [16, 0],
+    outputRange: [8, 0],
   });
 
   return (
@@ -671,64 +635,91 @@ const styles = StyleSheet.create({
     paddingBottom: 24,
   },
 
-  dashboard: { gap: 12 },
+  dashboard: { gap: 10 },
   revenueCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    padding: 16,
-    borderRadius: 22,
+    padding: 14,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: COLORS.border,
     backgroundColor: COLORS.surface,
   },
+  revenueTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  updatedPill: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.muted,
+  },
   revenueValue: {
-    fontSize: 26,
-    lineHeight: 31,
+    fontSize: 24,
+    lineHeight: 29,
     fontWeight: '800',
     letterSpacing: -0.4,
     color: COLORS.text,
+    marginTop: 2,
   },
   iconCircle: {
-    width: 36,
-    height: 36,
+    width: 42,
+    height: 42,
     borderRadius: 999,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: COLORS.primarySoft,
   },
-  iconCircleLarge: { width: 48, height: 48 },
-  cardLabel: { fontSize: 12, color: COLORS.muted },
+  iconCircleSm: {
+    width: 28,
+    height: 28,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.primarySoft,
+  },
+  pendingIconCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+  },
+  cardLabel: { fontSize: 12, fontWeight: '600', color: COLORS.muted },
   pendingCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    padding: 16,
-    borderRadius: 22,
+    padding: 14,
+    borderRadius: 20,
     backgroundColor: COLORS.primary,
   },
-  pendingTitle: { fontSize: 17, fontWeight: '800', color: COLORS.surface },
-  pendingHint: { fontSize: 12, color: COLORS.surface },
-  tiles: { flexDirection: 'row', gap: 12 },
+  pendingTitle: { fontSize: 15, fontWeight: '800', color: COLORS.surface },
+  pendingHint: { fontSize: 12, color: 'rgba(255, 255, 255, 0.85)', marginTop: 1 },
+  tiles: { flexDirection: 'row', gap: 10 },
   tile: {
     flex: 1,
-    alignItems: 'center',
-    paddingVertical: 14,
-    paddingHorizontal: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 10,
     gap: 6,
-    borderRadius: 22,
+    borderRadius: 18,
     borderWidth: 1,
     borderColor: COLORS.border,
     backgroundColor: COLORS.surface,
   },
+  tileHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   tileValue: { fontSize: 20, fontWeight: '800', color: COLORS.text },
   sectionTitle: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '800',
     letterSpacing: -0.3,
     color: COLORS.text,
   },
-  analyticsTitle: { marginTop: 24, marginBottom: 12 },
+  analyticsTitle: { marginTop: 18, marginBottom: 10 },
   skeleton: { borderRadius: 22, backgroundColor: COLORS.border },
 
   errorBox: {
